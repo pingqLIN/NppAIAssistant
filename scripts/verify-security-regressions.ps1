@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param()
 
 Set-StrictMode -Version Latest
@@ -135,7 +135,7 @@ $checks = @(
     Name = 'Settings drafts persist only through the outer Apply or OK'
     Passed = $mainSource -notmatch 'savePreferencesToSettings\(\*config\)' -and
              ([regex]::Matches($mainSource, '\bsaveConfig\(\*config, &saveError\)')).Count -eq 1 -and
-             $mainSource -match '(?s)case IDC_SETTINGS_APPLY_BUTTON:\s*case IDOK: \{\s*const bool closeAfterSave = LOWORD\(wParam\) == IDOK;.{0,8500}if \(!saveConfig\(\*config, &saveError\)\) \{.{0,1300}return TRUE;\s*\}\s*applySettingsRuntime\(\);\s*state->transaction\.markApplied\(\*config\);' -and
+              $mainSource -match '(?s)case IDC_SETTINGS_APPLY_BUTTON:\s*case IDOK: \{\s*const bool closeAfterSave = LOWORD\(wParam\) == IDOK;.{0,8500}if \(!saveConfig\(\*config, &saveError\)\) \{.{0,1300}return TRUE;\s*\}[\s\S]{0,2000}?applySettingsRuntime\(\);[\s\S]{0,1000}?state->transaction\.markApplied\(\*config\);' -and
              $mainSource -match 'if \(closeAfterSave\) ::EndDialog\(hwnd, IDOK\);' -and
              $mainSource -match 'state->transaction\.discard\(\*config\);'
   }

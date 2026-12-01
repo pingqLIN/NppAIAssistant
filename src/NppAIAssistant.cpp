@@ -8287,13 +8287,46 @@ bool beginSettingsModelDiscovery(HWND hwnd, SettingsDialogState &state,
   const int statusId = lmStudio ? IDC_LMSTUDIO_STATUS_STATIC
                    : second ? IDC_COMPATIBLE2_DISCOVERY_STATUS
                             : IDC_COMPATIBLE_DISCOVERY_STATUS;
+  const int comboId = lmStudio ? IDC_LMSTUDIO_DEFAULT_MODEL_COMBO
+                     : second ? IDC_COMPATIBLE2_DEFAULT_MODEL_COMBO
+                              : IDC_COMPATIBLE_DEFAULT_MODEL_COMBO;
+  const auto resetModelListForEndpoint = [&](const std::wstring &savedModel) {
+    initializeSavedDefaultModelCombo(::GetDlgItem(hwnd, comboId), savedModel);
+    if (lmStudio) {
+      state.successfulLmStudioEndpoint.clear();
+      state.lmStudioExplicitSelectionEndpoint.clear();
+    } else if (second) {
+      state.successfulCompatible2Endpoint.clear();
+      state.compatible2ExplicitSelectionEndpoint.clear();
+    } else {
+      state.successfulCompatibleEndpoint.clear();
+      state.compatibleExplicitSelectionEndpoint.clear();
+    }
+  };
   std::wstring baseUrl;
   if (!normalizeCompatibleBaseUrl(
           getControlText(::GetDlgItem(hwnd, urlId)), lmStudio, baseUrl)) {
+    resetModelListForEndpoint(L"");
     ::SetWindowTextW(::GetDlgItem(hwnd, statusId),
                      lmStudio ? tr(TextId::CompatibleInvalidLmStudioUrl)
                               : tr(TextId::CompatibleInvalidBaseUrl));
     return false;
+  }
+  const std::wstring &successfulEndpoint = lmStudio
+      ? state.successfulLmStudioEndpoint
+      : second ? state.successfulCompatible2Endpoint
+               : state.successfulCompatibleEndpoint;
+  if (baseUrl != successfulEndpoint) {
+    const std::wstring &originalEndpoint = lmStudio
+        ? state.originalLmStudioBaseUrl
+        : second ? state.originalCompatible2BaseUrl
+                 : state.originalCompatibleBaseUrl;
+    const std::wstring &originalModel = lmStudio
+        ? state.originalLmStudioDefaultModel
+        : second ? state.originalCompatible2DefaultModel
+                 : state.originalCompatibleDefaultModel;
+    resetModelListForEndpoint(baseUrl == originalEndpoint
+                                  ? originalModel : L"");
   }
   if (confirmTrust && !lmStudio && !isHttpLoopback(baseUrl) &&
       ::MessageBoxW(hwnd, tr(TextId::CompatibleTrustWarning),
@@ -8336,10 +8369,27 @@ void completeSettingsModelDiscovery(HWND hwnd, SettingsDialogState &state,
   state.discoveryInFlight = false;
   setSettingsDiscoveryControlsEnabled(hwnd, result.provider, true);
   std::wstring currentEndpoint;
+  const std::wstring &lastSuccessfulEndpoint = lmStudio
+      ? state.successfulLmStudioEndpoint
+      : second ? state.successfulCompatible2Endpoint
+               : state.successfulCompatibleEndpoint;
   if (state.pendingDiscoveryProvider != result.provider ||
       !normalizeCompatibleBaseUrl(getControlText(::GetDlgItem(hwnd, urlId)),
                                   lmStudio, currentEndpoint) ||
       currentEndpoint != result.endpointSnapshot) {
+    if (currentEndpoint != lastSuccessfulEndpoint) {
+      initializeSavedDefaultModelCombo(::GetDlgItem(hwnd, comboId), L"");
+      if (lmStudio) {
+        state.successfulLmStudioEndpoint.clear();
+        state.lmStudioExplicitSelectionEndpoint.clear();
+      } else if (second) {
+        state.successfulCompatible2Endpoint.clear();
+        state.compatible2ExplicitSelectionEndpoint.clear();
+      } else {
+        state.successfulCompatibleEndpoint.clear();
+        state.compatibleExplicitSelectionEndpoint.clear();
+      }
+    }
     ::SetWindowTextW(::GetDlgItem(hwnd, statusId),
                      tr(TextId::CompatibleStatusUnavailable));
     return;

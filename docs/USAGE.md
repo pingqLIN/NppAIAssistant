@@ -47,6 +47,23 @@ Default script assumptions:
 - Non-secret preferences are stored in `%AppData%\Notepad++\plugins\config\NppAIAssistant.ini`.
 - Older roaming secure blobs are migrated automatically on first launch of the updated build.
 
+## Workbench and AI Services (unreleased development branch)
+
+The AI Services tab starts with default-provider preferences, followed by a
+selector for the service being configured. Only relevant connection details
+are shown. The two workbench menu shortcuts, Edit prompt and Edit context
+templates, navigate directly to their corresponding settings editors. The
+four former standalone selection commands are no longer on those menus;
+the corresponding task presets and right-click templates remain supported.
+
+Generation parameter overrides start at Auto: no extra tuning field is added
+to requests. Identified OpenAI reasoning models offer Low/Medium/High reasoning;
+recognized OpenAI non-reasoning models, Gemini, and compatible Chat Completions
+models offer Temperature and Top-P. Unsupported options are disabled. Provider
+support still varies by actual model and endpoint. The Prompt and Behavior
+tab now starts with the assembled prompt preview, including active/disabled
+sections and an added/removed/changed summary when scenarios change.
+
 ## Prompt Builder
 
 The settings window includes a single-turn prompt builder.
@@ -66,7 +83,7 @@ visible sections:
 - Prompt Policy
 - Identity
 - Rules
-- Memory
+- Manual Reference (optional local text)
 - Runtime Context
 - Assignment
 - Scenario Modules
@@ -105,16 +122,14 @@ Current presets are designed for fast one-off tasks:
 
 These presets do not add hidden memory. They only reshape the prompt for the current request.
 
-## Memory Storage
+## Manual Reference Notes (not automatic memory)
 
-Memory storage is explicit and disabled by default. Use `Memory...` in settings
-to enable a visible Memory section and edit the memory text that will be sent.
-The prompt preview shows whether Memory is off or how many estimated tokens it
-adds.
-
-Memory is stored as plain plugin settings, not DPAPI-protected secret storage.
-Do not store API keys, OAuth tokens, passwords, private customer data, or
-anything that should not appear in normal Notepad++ plugin configuration files.
+The former Memory field is manually entered local reference text, optionally
+added to requests as untrusted data. It has no automatic recall of previous
+conversations and no vector retrieval. Existing text is preserved when the
+interface name changes. This text is stored in ordinary plaintext plugin
+preferences, not DPAPI secret storage; never enter API keys, tokens, passwords,
+or private customer information.
 
 ## Capability Boundaries
 

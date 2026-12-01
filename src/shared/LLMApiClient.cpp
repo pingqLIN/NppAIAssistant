@@ -24,6 +24,7 @@
 namespace {
 const wchar_t *kGitHubUserAgent = L"Notepad++ AI Assistant/1.0";
 constexpr DWORD kLoopbackDiscoveryTimeoutMs = 1500;
+constexpr DWORD kRemoteGenerationTimeoutMs = 300 * 1000;
 constexpr DWORD kLoopbackGenerationTimeoutMs = 900 * 1000;
 
 wchar_t hexToValue(wchar_t ch) {
@@ -213,9 +214,22 @@ void addUniqueModel(std::vector<std::wstring> &models, const std::wstring &model
 }
 
 bool isLikelyOpenAIChatModel(const std::wstring &model) {
-  return startsWith(model, L"gpt-") || startsWith(model, L"chatgpt-") ||
-         startsWith(model, L"o1") || startsWith(model, L"o3") ||
-         startsWith(model, L"o4");
+  std::wstring lower = model;
+  std::transform(lower.begin(), lower.end(), lower.begin(),
+                 [](wchar_t ch) { return static_cast<wchar_t>(towlower(ch)); });
+  const bool chatFamily = startsWith(lower, L"gpt-") ||
+                          startsWith(lower, L"chatgpt-") ||
+                          startsWith(lower, L"o1") || startsWith(lower, L"o3") ||
+                          startsWith(lower, L"o4") || startsWith(lower, L"o5");
+  if (!chatFamily) return false;
+  // /v1/models also returns non-chat ids that share these prefixes.
+  static const wchar_t *kBlocked[] = {
+      L"realtime", L"transcribe", L"audio", L"image", L"tts",
+      L"whisper", L"embedding", L"moderation", L"dall-e", L"sora"};
+  for (const wchar_t *token : kBlocked) {
+    if (lower.find(token) != std::wstring::npos) return false;
+  }
+  return true;
 }
 
 bool appendStructuredOutputFormat(const StructuredOutputConfig &config,
@@ -647,7 +661,10 @@ ModelListResponse LLMApiClient::listClaudeModels(const std::wstring &apiKey) {
 bool isKnownClaudePromptCacheModel(const std::wstring &model) {
   return startsWith(model, L"claude-sonnet-4-") ||
          startsWith(model, L"claude-opus-4-") ||
-         startsWith(model, L"claude-haiku-4-");
+         startsWith(model, L"claude-haiku-4-") ||
+         startsWith(model, L"claude-sonnet-5") ||
+         startsWith(model, L"claude-opus-5") ||
+         startsWith(model, L"claude-haiku-5");
 }
 
 ModelListResponse LLMApiClient::listOpenAICompatibleModels(
@@ -684,11 +701,30 @@ ModelListResponse LLMApiClient::listOpenAICompatibleModels(
   return response;
 }
 
+void appendChatGenerationOptions(std::wstring &json,
+                                 const GenerationOptions &options) {
+  if (!options.reasoningEffort.empty() &&
+      (options.reasoningEffort == L"low" ||
+       options.reasoningEffort == L"medium" ||
+       options.reasoningEffort == L"high")) {
+    json += L",\"reasoning_effort\":\"" + options.reasoningEffort + L"\"";
+  }
+  if (options.temperatureTenths >= 0 && options.temperatureTenths <= 20) {
+    json += L",\"temperature\":" +
+            std::to_wstring(options.temperatureTenths / 10.0);
+  }
+  if (options.topPPercent >= 1 && options.topPPercent <= 100) {
+    json += L",\"top_p\":" +
+            std::to_wstring(options.topPPercent / 100.0);
+  }
+}
+
 LLMResponse LLMApiClient::callOpenAICompatible(
     const std::wstring &baseUrl, const std::wstring &apiKey,
     const std::wstring &prompt, const std::wstring &model,
     CompatibleApiMode mode, bool loopback,
-    const StructuredOutputConfig &structuredOutput) {
+    const StructuredOutputConfig &structuredOutput,
+    const GenerationOptions &generation) {
   LLMResponse response;
   if (baseUrl.empty() || model.empty()) {
     response.errorMessage = L"Compatible service URL or model is missing";
@@ -707,6 +743,8 @@ LLMResponse LLMApiClient::callOpenAICompatible(
     requestBody = L"{\"model\":\"" + escapeJsonString(model) +
                    L"\",\"messages\":[{\"role\":\"user\",\"content\":\"" +
                    escapedPrompt + L"\"}],\"stream\":false";
+    // Responses endpoints have different capability contracts.
+    appendChatGenerationOptions(requestBody, generation);
   }
   if (!appendStructuredOutputFormat(structuredOutput, mode, requestBody,
                                     response.errorMessage)) {
@@ -719,7 +757,8 @@ LLMResponse LLMApiClient::callOpenAICompatible(
   if (!apiKey.empty()) headers[L"Authorization"] = L"Bearer " + apiKey;
   HttpResponse httpResponse = HttpClient::post(
       compatibleEndpoint(baseUrl, endpoint), requestBody, headers,
-      loopback ? kLoopbackGenerationTimeoutMs : 0, loopback);
+      loopback ? kLoopbackGenerationTimeoutMs : kRemoteGenerationTimeoutMs,
+      loopback);
   if (!httpResponse.success) {
     if (httpResponse.statusCode == 401) {
       response.errorMessage = L"Compatible service rejected authentication (HTTP 401).";
@@ -754,7 +793,8 @@ LLMResponse LLMApiClient::callOpenAICompatible(
 LLMResponse LLMApiClient::callOpenAI(const std::wstring &apiKey,
                                      const std::wstring &prompt,
                                      const std::wstring &model,
-                                     const StructuredOutputConfig &structuredOutput) {
+                                     const StructuredOutputConfig &structuredOutput,
+                                     const GenerationOptions &generation) {
   LLMResponse response;
 
   if (apiKey.empty()) {
@@ -772,7 +812,8 @@ LLMResponse LLMApiClient::callOpenAI(const std::wstring &apiKey,
       escapedPrompt +
       L"\"}],"
       L"\"stream\":false,"
-      L"\"max_tokens\":2048";
+      L"\"max_completion_tokens\":2048";
+  appendChatGenerationOptions(requestBody, generation);
   if (!appendStructuredOutputFormat(structuredOutput,
                                     CompatibleApiMode::ChatCompletions,
                                     requestBody, response.errorMessage)) {
@@ -812,7 +853,8 @@ LLMResponse LLMApiClient::callOpenAI(const std::wstring &apiKey,
 
 LLMResponse LLMApiClient::callGemini(const std::wstring &apiKey,
                                      const std::wstring &prompt,
-                                     const std::wstring &model) {
+                                     const std::wstring &model,
+                                     const GenerationOptions &generation) {
   LLMResponse response;
 
   if (apiKey.empty()) {
@@ -828,6 +870,26 @@ LLMResponse LLMApiClient::callGemini(const std::wstring &apiKey,
   std::wstring escapedPrompt = escapeJsonString(prompt);
   std::wstring requestBody =
       L"{\"contents\":[{\"parts\":[{\"text\":\"" + escapedPrompt + L"\"}]}]}";
+
+  if ((generation.temperatureTenths >= 0 &&
+       generation.temperatureTenths <= 20) ||
+      (generation.topPPercent >= 1 && generation.topPPercent <= 100)) {
+    requestBody.pop_back(); // remove the root closing brace
+    requestBody += L",\"generationConfig\":{";
+    bool comma = false;
+    if (generation.temperatureTenths >= 0 &&
+        generation.temperatureTenths <= 20) {
+      requestBody += L"\"temperature\":" +
+                     std::to_wstring(generation.temperatureTenths / 10.0);
+      comma = true;
+    }
+    if (generation.topPPercent >= 1 && generation.topPPercent <= 100) {
+      if (comma) requestBody += L",";
+      requestBody += L"\"topP\":" +
+                     std::to_wstring(generation.topPPercent / 100.0);
+    }
+    requestBody += L"}}";
+  }
 
   // Set headers
   std::map<std::wstring, std::wstring> headers;

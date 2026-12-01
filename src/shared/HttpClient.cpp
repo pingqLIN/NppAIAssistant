@@ -29,9 +29,29 @@ void HttpClient::setThreadTransportObserver(TransportObserver observer) {
   _threadTransportObserver = std::move(observer);
 }
 
-void HttpClient::notifyTransportPhase(HttpTransportPhase phase) {
-  if (_threadTransportObserver) _threadTransportObserver(phase);
+void HttpClient::notifyTransportPhase(HttpTransportPhase phase,
+                                      DWORD statusCode, DWORD winHttpError) {
+  if (_threadTransportObserver) {
+    try {
+      _threadTransportObserver(phase, statusCode, winHttpError);
+    } catch (...) {
+      // Diagnostics must never change request behavior.
+    }
+  }
 }
+
+namespace {
+std::wstring formatResponseReadError(const wchar_t *operation, DWORD error,
+                                     DWORD timeoutMs) {
+  if (error == ERROR_WINHTTP_TIMEOUT) {
+    return L"Timed out while " + std::wstring(operation) +
+        L" HTTP response data after " + std::to_wstring(timeoutMs) +
+        L" ms (WinHTTP error " + std::to_wstring(error) + L").";
+  }
+  return L"Failed to " + std::wstring(operation) +
+      L" HTTP response data. Error code: " + std::to_wstring(error);
+}
+} // namespace
 
 std::wstring HttpClient::utf8ToWide(const std::string &utf8) {
   if (utf8.empty())
@@ -159,7 +179,15 @@ HttpClient::post(const std::wstring &url, const std::wstring &body,
 
   // Set timeouts
   const DWORD requestTimeout = timeoutMs == 0 ? _timeoutMs : timeoutMs;
-  WinHttpSetTimeouts(hSession, requestTimeout, requestTimeout, requestTimeout, requestTimeout);
+  if (!WinHttpSetTimeouts(hSession, requestTimeout, requestTimeout,
+                          requestTimeout, requestTimeout)) {
+    const DWORD error = GetLastError();
+    response.errorMessage = L"Failed to configure HTTP timeouts. Error code: " +
+        std::to_wstring(error);
+    WinHttpCloseHandle(hSession);
+    notifyTransportPhase(HttpTransportPhase::Failed);
+    return response;
+  }
 
   // Connect to server. This is transport progress, not a claim that the model
   // service is healthy; a valid response is required for that conclusion.
@@ -216,7 +244,7 @@ HttpClient::post(const std::wstring &url, const std::wstring &body,
     WinHttpCloseHandle(hRequest);
     WinHttpCloseHandle(hConnect);
     WinHttpCloseHandle(hSession);
-    notifyTransportPhase(HttpTransportPhase::ConnectionFailed);
+    notifyTransportPhase(HttpTransportPhase::ConnectionFailed, 0, error);
     return response;
   }
 
@@ -229,7 +257,7 @@ HttpClient::post(const std::wstring &url, const std::wstring &body,
     WinHttpCloseHandle(hRequest);
     WinHttpCloseHandle(hConnect);
     WinHttpCloseHandle(hSession);
-    notifyTransportPhase(HttpTransportPhase::ConnectionFailed);
+    notifyTransportPhase(HttpTransportPhase::ConnectionFailed, 0, error);
     return response;
   }
 
@@ -243,17 +271,19 @@ HttpClient::post(const std::wstring &url, const std::wstring &body,
   response.statusCode = statusCode;
 
   // Read response body
-  notifyTransportPhase(HttpTransportPhase::Receiving);
+  notifyTransportPhase(HttpTransportPhase::Receiving, statusCode);
   std::string responseBody;
   const size_t maxResponseBytes = bypassProxy ? 1024 * 1024 : 4 * 1024 * 1024;
   DWORD bytesAvailable = 0;
+  DWORD readError = 0;
 
   do {
     bytesAvailable = 0;
     if (!WinHttpQueryDataAvailable(hRequest, &bytesAvailable)) {
+      const DWORD error = GetLastError();
+      readError = error;
       response.errorMessage =
-          L"Failed to query HTTP response data. Error code: " +
-          std::to_wstring(GetLastError());
+          formatResponseReadError(L"querying", error, requestTimeout);
       break;
     }
 
@@ -269,9 +299,10 @@ HttpClient::post(const std::wstring &url, const std::wstring &body,
     DWORD bytesRead = 0;
 
     if (!WinHttpReadData(hRequest, buffer.data(), bytesAvailable, &bytesRead)) {
+      const DWORD error = GetLastError();
+      readError = error;
       response.errorMessage =
-          L"Failed to read HTTP response data. Error code: " +
-          std::to_wstring(GetLastError());
+          formatResponseReadError(L"reading", error, requestTimeout);
       break;
     }
     if (bytesRead == 0) {
@@ -288,7 +319,8 @@ HttpClient::post(const std::wstring &url, const std::wstring &body,
   }
   response.success = response.errorMessage.empty() && statusCode >= 200 && statusCode < 300;
   notifyTransportPhase(response.success ? HttpTransportPhase::Completed
-                                        : HttpTransportPhase::Failed);
+                                        : HttpTransportPhase::Failed,
+                       statusCode, readError);
 
   // Cleanup
   WinHttpCloseHandle(hRequest);
@@ -329,7 +361,15 @@ HttpResponse HttpClient::get(const std::wstring &url,
   }
 
   const DWORD requestTimeout = timeoutMs == 0 ? _timeoutMs : timeoutMs;
-  WinHttpSetTimeouts(hSession, requestTimeout, requestTimeout, requestTimeout, requestTimeout);
+  if (!WinHttpSetTimeouts(hSession, requestTimeout, requestTimeout,
+                          requestTimeout, requestTimeout)) {
+    const DWORD error = GetLastError();
+    response.errorMessage = L"Failed to configure HTTP timeouts. Error code: " +
+        std::to_wstring(error);
+    WinHttpCloseHandle(hSession);
+    notifyTransportPhase(HttpTransportPhase::Failed);
+    return response;
+  }
 
   notifyTransportPhase(HttpTransportPhase::Connecting);
   HINTERNET hConnect = WinHttpConnect(hSession, host.c_str(), port, 0);
@@ -371,21 +411,23 @@ HttpResponse HttpClient::get(const std::wstring &url,
   notifyTransportPhase(HttpTransportPhase::Sending);
   if (!WinHttpSendRequest(hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
                           WINHTTP_NO_REQUEST_DATA, 0, 0, 0)) {
+    const DWORD error = GetLastError();
     response.errorMessage = L"Failed to send GET request";
     WinHttpCloseHandle(hRequest);
     WinHttpCloseHandle(hConnect);
     WinHttpCloseHandle(hSession);
-    notifyTransportPhase(HttpTransportPhase::ConnectionFailed);
+    notifyTransportPhase(HttpTransportPhase::ConnectionFailed, 0, error);
     return response;
   }
 
   notifyTransportPhase(HttpTransportPhase::AwaitingResponse);
   if (!WinHttpReceiveResponse(hRequest, nullptr)) {
+    const DWORD error = GetLastError();
     response.errorMessage = L"Failed to receive response";
     WinHttpCloseHandle(hRequest);
     WinHttpCloseHandle(hConnect);
     WinHttpCloseHandle(hSession);
-    notifyTransportPhase(HttpTransportPhase::ConnectionFailed);
+    notifyTransportPhase(HttpTransportPhase::ConnectionFailed, 0, error);
     return response;
   }
 
@@ -397,17 +439,19 @@ HttpResponse HttpClient::get(const std::wstring &url,
                       &statusCodeSize, WINHTTP_NO_HEADER_INDEX);
   response.statusCode = statusCode;
 
-  notifyTransportPhase(HttpTransportPhase::Receiving);
+  notifyTransportPhase(HttpTransportPhase::Receiving, statusCode);
   std::string responseBody;
   const size_t maxResponseBytes = bypassProxy ? 1024 * 1024 : 4 * 1024 * 1024;
   DWORD bytesAvailable = 0;
+  DWORD readError = 0;
 
   do {
     bytesAvailable = 0;
     if (!WinHttpQueryDataAvailable(hRequest, &bytesAvailable)) {
+      const DWORD error = GetLastError();
+      readError = error;
       response.errorMessage =
-          L"Failed to query HTTP response data. Error code: " +
-          std::to_wstring(GetLastError());
+          formatResponseReadError(L"querying", error, requestTimeout);
       break;
     }
 
@@ -423,9 +467,10 @@ HttpResponse HttpClient::get(const std::wstring &url,
     DWORD bytesRead = 0;
 
     if (!WinHttpReadData(hRequest, buffer.data(), bytesAvailable, &bytesRead)) {
+      const DWORD error = GetLastError();
+      readError = error;
       response.errorMessage =
-          L"Failed to read HTTP response data. Error code: " +
-          std::to_wstring(GetLastError());
+          formatResponseReadError(L"reading", error, requestTimeout);
       break;
     }
     if (bytesRead == 0) {
@@ -441,7 +486,8 @@ HttpResponse HttpClient::get(const std::wstring &url,
   }
   response.success = response.errorMessage.empty() && statusCode >= 200 && statusCode < 300;
   notifyTransportPhase(response.success ? HttpTransportPhase::Completed
-                                        : HttpTransportPhase::Failed);
+                                        : HttpTransportPhase::Failed,
+                       statusCode, readError);
 
   WinHttpCloseHandle(hRequest);
   WinHttpCloseHandle(hConnect);

@@ -15,12 +15,26 @@ add_library(NppAIAssistant SHARED
     src/shared/HttpClient.cpp
     src/shared/LLMApiClient.cpp
     src/shared/PromptGovernance.cpp
+    src/shared/PromptCatalog.cpp
+    src/shared/PromptCatalogStorage.cpp
     src/shared/StructuredOutput.cpp
     src/shared/SettingsStorage.cpp
     src/shared/SecureStorage.cpp
 )
 
 enable_testing()
+add_executable(NppAIAssistantSettingsTests
+    tests/SettingsTests.cpp tools/ui-preview/PreviewAdapters.cpp
+    src/NppAIAssistantResources.rc src/shared/LLMApiClient.cpp
+    src/shared/PromptGovernance.cpp src/shared/StructuredOutput.cpp
+    src/shared/PromptCatalog.cpp src/shared/PromptCatalogStorage.cpp)
+target_include_directories(NppAIAssistantSettingsTests PRIVATE
+    src src/shared vendor/notepadpp/PluginsManager vendor/notepadpp/DockingWnd
+    vendor/scintilla/include)
+target_compile_definitions(NppAIAssistantSettingsTests PRIVATE
+    UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(NppAIAssistantSettingsTests PRIVATE comctl32 shell32 shlwapi winhttp)
+add_test(NAME NppAIAssistantSettingsTests COMMAND NppAIAssistantSettingsTests)
 add_executable(NppAIAssistantCompatibleErrorTests
     tests/CompatibleErrorTests.cpp src/shared/LLMApiClient.cpp src/shared/StructuredOutput.cpp)
 target_include_directories(NppAIAssistantCompatibleErrorTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/shared)
@@ -87,3 +101,30 @@ add_test(NAME NppAIAssistantEditorOutputTests COMMAND NppAIAssistantEditorOutput
 add_executable(NppAIAssistantWorkbenchFormatTests tests/WorkbenchFormatTests.cpp src/shared/StructuredOutput.cpp)
 target_include_directories(NppAIAssistantWorkbenchFormatTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/shared)
 add_test(NAME NppAIAssistantWorkbenchFormatTests COMMAND NppAIAssistantWorkbenchFormatTests)
+
+add_executable(NppAIAssistantPromptCatalogTests tests/PromptCatalogTests.cpp src/shared/PromptCatalog.cpp)
+target_include_directories(NppAIAssistantPromptCatalogTests PRIVATE src/shared)
+add_test(NAME NppAIAssistantPromptCatalogTests COMMAND NppAIAssistantPromptCatalogTests)
+
+add_executable(NppAIAssistantPromptCatalogStorageTests tests/PromptCatalogStorageTests.cpp src/shared/PromptCatalog.cpp src/shared/PromptCatalogStorage.cpp)
+target_include_directories(NppAIAssistantPromptCatalogStorageTests PRIVATE src/shared)
+add_test(NAME NppAIAssistantPromptCatalogStorageTests COMMAND NppAIAssistantPromptCatalogStorageTests)
+
+add_executable(NppAIAssistantSettingsStorageTests
+    tests/SettingsStorageTests.cpp
+    src/shared/SettingsStorage.cpp
+    src/shared/PromptCatalog.cpp
+    src/shared/PromptCatalogStorage.cpp
+)
+target_include_directories(NppAIAssistantSettingsStorageTests PRIVATE src/shared)
+target_compile_definitions(NppAIAssistantSettingsStorageTests PRIVATE
+    UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(NppAIAssistantSettingsStorageTests PRIVATE shell32)
+add_test(NAME NppAIAssistantSettingsStorageTests
+         COMMAND NppAIAssistantSettingsStorageTests)
+
+add_executable(NppAIAssistantSettingsTransactionTests
+    tests/SettingsTransactionTests.cpp)
+target_include_directories(NppAIAssistantSettingsTransactionTests PRIVATE src/shared)
+add_test(NAME NppAIAssistantSettingsTransactionTests
+         COMMAND NppAIAssistantSettingsTransactionTests)

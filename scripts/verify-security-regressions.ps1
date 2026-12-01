@@ -16,16 +16,16 @@ $securityChecklistPath = Join-Path $repoRoot 'docs\SECURITY_VERIFICATION.md'
 $packageScriptPath = Join-Path $repoRoot 'scripts\package-npp-ai-plugin.ps1'
 $packageSmokeScriptPath = Join-Path $repoRoot 'scripts\smoke-package-install.ps1'
 
-$mainSource = Get-Content $mainPath -Raw
-$httpClientSource = Get-Content $httpClientPath -Raw
-$llmApiClientSource = Get-Content $llmApiClientPath -Raw
-$structuredOutputSource = Get-Content $structuredOutputPath -Raw
-$promptGovernanceSource = Get-Content $promptGovernancePath -Raw
-$promptGovernanceHeader = Get-Content $promptGovernanceHeaderPath -Raw
-$resourceSource = Get-Content $resourcePath -Raw
-$securityChecklist = Get-Content $securityChecklistPath -Raw
-$packageScript = Get-Content $packageScriptPath -Raw
-$packageSmokeScript = Get-Content $packageSmokeScriptPath -Raw
+$mainSource = Get-Content $mainPath -Raw -Encoding UTF8
+$httpClientSource = Get-Content $httpClientPath -Raw -Encoding UTF8
+$llmApiClientSource = Get-Content $llmApiClientPath -Raw -Encoding UTF8
+$structuredOutputSource = Get-Content $structuredOutputPath -Raw -Encoding UTF8
+$promptGovernanceSource = Get-Content $promptGovernancePath -Raw -Encoding UTF8
+$promptGovernanceHeader = Get-Content $promptGovernanceHeaderPath -Raw -Encoding UTF8
+$resourceSource = Get-Content $resourcePath -Raw -Encoding UTF8
+$securityChecklist = Get-Content $securityChecklistPath -Raw -Encoding UTF8
+$packageScript = Get-Content $packageScriptPath -Raw -Encoding UTF8
+$packageSmokeScript = Get-Content $packageSmokeScriptPath -Raw -Encoding UTF8
 
 $checks = @(
   @{
@@ -72,9 +72,11 @@ $checks = @(
              $promptGovernanceSource -match 'Do not claim to have used tools'
   }
   @{
-    Name = 'Prompt preview labels token counts as estimates'
-    Passed = $mainSource -match '\[Estimated Tokens\]' -and
-             $mainSource -match 'estimated tokens'
+    Name = 'Prompt preview estimates the assembled input including the system prompt'
+    Passed = $mainSource -match 'Estimated input tokens \(incl\. system prompt\)' -and
+             $mainSource -match '\u9810\u4F30\u8F38\u5165 token' -and
+             $mainSource -match 'estimateTokensForText\(draft\.assembledPrompt\)' -and
+             $mainSource -match 'request\.effectivePrompt\s*=\s*draft\.assembledPrompt'
   }
   @{
     Name = 'Prompt preview and Composer share the context-aware prompt builder'
@@ -91,7 +93,9 @@ $checks = @(
              $mainSource -match 'draft\.sourceContext = normalizePromptLineEndings\(input\.sourceContext\)' -and
              $mainSource -match 'canonicalIntended =\s*normalizePromptLineEndings\(intendedText\)' -and
              $mainSource -match 'value = normalizePromptLineEndings\(text\)' -and
-             $mainSource -match 'SetWindowTextW\(previewEdit, editText\.c_str\(\)\)' -and
+             $mainSource -match 'legacyEditText = toWin32EditText\(' -and
+             $mainSource -match 'SetWindowTextW\(previewEdit, legacyEditText\.c_str\(\)\)' -and
+             $mainSource -match 'SetWindowTextW\(effectiveEdit, editText\.c_str\(\)\)' -and
              $mainSource -match 'SetWindowTextW\(editor, editText\.c_str\(\)\)'
   }
   @{
@@ -128,10 +132,12 @@ $checks = @(
              $mainSource -match 'SettingsStorage::saveString\(kLmStudioDefaultModelName'
   }
   @{
-    Name = 'Settings child dialogs remain draft-only until the outer OK'
+    Name = 'Settings drafts persist only through the outer Apply or OK'
     Passed = $mainSource -notmatch 'savePreferencesToSettings\(\*config\)' -and
-             $mainSource -match 'if \(::DialogBoxParamW\(g_hInst, MAKEINTRESOURCEW\(IDD_AIASSISTANT_SETTINGS\)' -and
-             $mainSource -match 'saveConfig\(edited\);'
+             ([regex]::Matches($mainSource, '\bsaveConfig\(\*config, &saveError\)')).Count -eq 1 -and
+             $mainSource -match '(?s)case IDC_SETTINGS_APPLY_BUTTON:\s*case IDOK: \{\s*const bool closeAfterSave = LOWORD\(wParam\) == IDOK;.{0,8500}if \(!saveConfig\(\*config, &saveError\)\) \{.{0,1300}return TRUE;\s*\}\s*applySettingsRuntime\(\);\s*state->transaction\.markApplied\(\*config\);' -and
+             $mainSource -match 'if \(closeAfterSave\) ::EndDialog\(hwnd, IDOK\);' -and
+             $mainSource -match 'state->transaction\.discard\(\*config\);'
   }
   @{
     Name = 'Compatible model discovery rejects stale endpoint results'
@@ -160,11 +166,13 @@ $checks = @(
   }
   @{
     Name = 'Explicit model selection is scoped to the discovered endpoint'
-    Passed = $mainSource -match 'compatibleExplicitSelectionEndpoint == compatibleUrl' -and
-             $mainSource -match 'lmStudioExplicitSelectionEndpoint == lmStudioUrl' -and
+    Passed = $mainSource -match 'successfulEndpoint == profile\.baseUrl &&\s*\(explicitEndpoint == profile\.baseUrl' -and
+             $mainSource -match 'state\.successfulLmStudioEndpoint == lmStudioUrl &&\s*\(state\.lmStudioExplicitSelectionEndpoint == lmStudioUrl' -and
              $mainSource -match 'state\.compatibleExplicitSelectionEndpoint\.clear\(\)' -and
+             $mainSource -match 'state\.compatible2ExplicitSelectionEndpoint\.clear\(\)' -and
              $mainSource -match 'state\.lmStudioExplicitSelectionEndpoint\.clear\(\)' -and
              $mainSource -match 'state->successfulCompatibleEndpoint' -and
+             $mainSource -match 'state->successfulCompatible2Endpoint' -and
              $mainSource -match 'state->successfulLmStudioEndpoint'
   }
   @{
@@ -200,13 +208,12 @@ $checks = @(
     Name = 'Prompt Section templates are bounded before settings persistence'
     Passed = $promptGovernanceHeader -match 'kMaxPromptSectionTemplateChars = 30000' -and
              $mainSource -match 'EM_SETLIMITTEXT' -and
-             $mainSource -match 'promptSectionTemplatesFitSettingsStorage' -and
-             $mainSource -match 'if \(!promptSectionTemplatesFitSettingsStorage\(config\)\) return false;' -and
-             $mainSource -match 'SettingsStorage::beginWriteBatch\(\);' -and
-             $mainSource -match 'if \(!SettingsStorage::endWriteBatch\(\)\) return false;' -and
-             $mainSource -match 'return SettingsStorage::saveSchemaVersion\(kSettingsSchemaVersion\);' -and
+             $mainSource -match 'if \(!promptSectionTemplatesFitSettingsStorage\(config, failureReason\)\) return false;\s*SettingsStorage::beginWriteBatch\(\);' -and
+             $mainSource -match 'SettingsStorage::saveSchemaVersion\(kSettingsSchemaVersion\);\s*const bool batchSaved = SettingsStorage::endWriteBatch\(\);' -and
+             $mainSource -match 'return markersSaved && batchSaved;' -and
              $mainSource -match 'if \(savePreferencesToSettings\(g_config\)\) \{\s*cleanupSecurePreferenceBlobs\(\);' -and
-             $mainSource -match 'if \(!savePreferencesToSettings\(config\)\) return;\s*SecureStorage::saveApiKey' -and
+             $mainSource -match '(?s)bool saveConfig\([^{]{0,320}\{\}\) \{\s*(?:if \(errorMessage\) errorMessage->clear\(\);\s*)?if \(!promptSectionTemplatesFitSettingsStorage\(config\)\) \{' -and
+             $mainSource -match 'if \(!savePreferencesToSettings\(config, &settingsFailureReason\)\) \{\s*const bool restored = rollbackSecrets\(\);' -and
              $mainSource -match 'promptSectionTemplateStorageLimitMessage'
   }
   @{
@@ -238,18 +245,23 @@ $checks = @(
              $mainSource -match 'OpenAICompatible = 4, LMStudio = 5'
   }
   @{
-    Name = 'Compatible URLs require HTTPS or exact loopback and reject endpoint paths'
+    Name = 'Compatible URLs allow HTTP and HTTPS, retain strict LM Studio and reject endpoint paths'
     Passed = $mainSource -match 'normalizeCompatibleBaseUrl' -and
              $mainSource -match 'if \(authority\.empty\(\)\) return false;' -and
              $mainSource -match 'scheme != L"https"' -and
+             $mainSource -match 'scheme != L"http"' -and
+             $mainSource -match 'requireLoopback && !strictLoopback' -and
+             $mainSource -match 'HTTP sends this data without encryption' -and
              $mainSource -match 'strictLoopback' -and
              $mainSource -match 'kLoopbackPrefix' -and
              $mainSource -match 'L"/chat/completions"'
   }
   @{
     Name = 'Test Default Connection reaches the selected compatible service'
-    Passed = $mainSource -match 'case LLMProvider::OpenAICompatible:\s*\{' -and
-             $mainSource -match 'compatibleBaseUrl, apiKey, compatibleLoopback' -and
+    Passed = $mainSource -match 'case LLMProvider::OpenAICompatible:\s*case LLMProvider::OpenAICompatible2:\s*\{\s*const auto profile = compatibleProfile\(\*config, provider\);' -and
+             $mainSource -match 'normalizeCompatibleBaseUrl\(profile\.baseUrl, false,\s*compatibleBaseUrl\)' -and
+             $mainSource -match 'apiKey = profile\.apiKey;\s*compatibleProvider = true;\s*compatibleLoopback = isHttpLoopback\(compatibleBaseUrl\);' -and
+             $mainSource -match 'listOpenAICompatibleModels\(\s*compatibleBaseUrl, apiKey, compatibleLoopback\);' -and
              $mainSource -match 'CompatibleTrustWarning'
   }
   @{
@@ -263,7 +275,8 @@ $checks = @(
     Name = 'Loopback generation timeout is distinct from fast model discovery'
     Passed = $llmApiClientSource -match 'kLoopbackGenerationTimeoutMs = 900 \* 1000' -and
              $llmApiClientSource -match 'kLoopbackDiscoveryTimeoutMs = 1500' -and
-             $llmApiClientSource -match 'loopback \? kLoopbackGenerationTimeoutMs : 0, loopback' -and
+             $llmApiClientSource -match 'kRemoteGenerationTimeoutMs = 300 \* 1000' -and
+             $llmApiClientSource -match 'loopback \? kLoopbackGenerationTimeoutMs : kRemoteGenerationTimeoutMs,\s*loopback' -and
              $llmApiClientSource -match 'Compatible service request failed\.";[\s\S]*sanitizeUntrustedProviderError'
   }
   @{
@@ -346,10 +359,13 @@ $checks = @(
   }
   @{
     Name = 'Compatible provider API keys remain DPAPI-backed and request endpoint is snapshotted'
-    Passed = $mainSource -match 'kCompatibleApiKeyName' -and
-             $mainSource -match 'kLmStudioApiKeyName' -and
-             $mainSource -match 'SecureStorage::saveApiKey\(kCompatibleApiKeyName' -and
-             $mainSource -match 'request\.compatibleBaseUrl = draft\.config\.compatibleBaseUrl' -and
+    Passed = $mainSource -match 'save = &SecureStorage::saveApiKey;' -and
+             $mainSource -match 'load = &SecureStorage::loadApiKey;' -and
+             $mainSource -match '\{kCompatibleApiKeyName,\s*&config\.compatibleApiKey,\s*\{\}\}' -and
+             $mainSource -match '\{kCompatible2ApiKeyName,\s*&config\.compatible2ApiKey,\s*\{\}\}' -and
+             $mainSource -match '\{kLmStudioApiKeyName,\s*&config\.lmStudioApiKey,\s*\{\}\}' -and
+             $mainSource -match 'if \(secret\.previous == \*secret\.value\) continue;\s*secret\.attempted = true;\s*if \(!credentialStore\.save\(secret\.name, \*secret\.value\)\)' -and
+             $mainSource -match 'request\.compatibleBaseUrl = profile\.baseUrl' -and
              $mainSource -match 'request\.providerApiKey = getProviderApiKey\(request\.provider\)' -and
              $mainSource -match 'std::wstring &apiKey = request\.providerApiKey'
   }
@@ -439,10 +455,11 @@ $checks = @(
              $mainSource -match 'SettingsStorage::saveString\(kMemoryContentName'
   }
   @{
-    Name = 'Custom context templates are bounded to three non-secret slots'
-    Passed = $mainSource -match 'kContextTemplateCount = 3' -and
+    Name = 'Custom context templates are bounded to ten non-secret slots'
+    Passed = $mainSource -match 'kContextTemplateCount = 10' -and
              $mainSource -match 'kAiContextCustomTemplateBase' -and
-             $mainSource -match 'ContextTemplatesDlgProc' -and
+             $mainSource -match 'selected >= static_cast<LRESULT>\(kContextTemplateCount\)' -and
+             $mainSource -match 'contextTemplateTouched\[index\] = true;' -and
              $mainSource -match 'SettingsStorage::saveString\(kContextTemplatePromptNames\[i\]'
   }
   @{
@@ -546,12 +563,9 @@ $checks = @(
     Name = 'Malformed provider strings and partial WinHTTP bodies fail closed'
     Passed = $llmApiClientSource -match 'bool closed = false' -and
              $llmApiClientSource -match 'if \(!closed\) return L""' -and
-             ([regex]::Matches(
-                  $httpClientSource,
-                  'Failed to query HTTP response data')).Count -eq 2 -and
-             ([regex]::Matches(
-                  $httpClientSource,
-                  'Failed to read HTTP response data')).Count -eq 2
+             ([regex]::Matches($httpClientSource, 'response\.errorMessage =\s*formatResponseReadError\(L"querying", error, requestTimeout\);\s*break;')).Count -eq 2 -and
+             ([regex]::Matches($httpClientSource, 'response\.errorMessage =\s*formatResponseReadError\(L"reading", error, requestTimeout\);\s*break;')).Count -eq 2 -and
+             ([regex]::Matches($httpClientSource, 'response\.success = response\.errorMessage\.empty\(\) && statusCode >= 200 && statusCode < 300;')).Count -eq 2
   }
   @{
     Name = 'Authentication debug fails closed on credential-bearing fields'
@@ -598,10 +612,8 @@ $checks = @(
 $failedChecks = @($checks | Where-Object { -not $_.Passed })
 
 if ($failedChecks.Count -gt 0) {
-  $failedChecks | ForEach-Object {
-    Write-Error "FAILED: $($_.Name)"
-  }
-  exit 1
+  $failedNames = $failedChecks | ForEach-Object { "FAILED: $($_.Name)" }
+  throw ($failedNames -join [Environment]::NewLine)
 }
 
 $checks | ForEach-Object {

@@ -12,6 +12,8 @@ add_library(NppAIAssistant SHARED
     "${PLUGIN_ROOT}/src/NppAIAssistantResources.rc"
     "${PLUGIN_ROOT}/src/shared/LLMApiClient.cpp"
     "${PLUGIN_ROOT}/src/shared/PromptGovernance.cpp"
+    "${PLUGIN_ROOT}/src/shared/PromptCatalog.cpp"
+    "${PLUGIN_ROOT}/src/shared/PromptCatalogStorage.cpp"
     "${PLUGIN_ROOT}/src/shared/StructuredOutput.cpp")
 target_include_directories(NppAIAssistant PRIVATE
     "${PLUGIN_ROOT}/src" "${PLUGIN_ROOT}/src/shared"
@@ -48,8 +50,11 @@ if(NPPAI_PREVIEW_ENABLE_NETWORK)
 endif()
 
 add_executable(EditorWriteIntegrationTests EditorWriteIntegrationTests.cpp PreviewAdapters.cpp
+    "${PLUGIN_ROOT}/src/NppAIAssistantResources.rc"
     "${PLUGIN_ROOT}/src/shared/LLMApiClient.cpp"
     "${PLUGIN_ROOT}/src/shared/PromptGovernance.cpp"
+    "${PLUGIN_ROOT}/src/shared/PromptCatalog.cpp"
+    "${PLUGIN_ROOT}/src/shared/PromptCatalogStorage.cpp"
     "${PLUGIN_ROOT}/src/shared/StructuredOutput.cpp")
 target_include_directories(EditorWriteIntegrationTests PRIVATE
     "${PLUGIN_ROOT}/src" "${PLUGIN_ROOT}/src/shared"

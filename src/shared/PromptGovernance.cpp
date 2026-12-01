@@ -229,22 +229,19 @@ std::wstring buildRuntimeDisclosureText(const GovernanceProfile &profile) {
 }
 
 PromptCompositionOrder sanitizePromptCompositionOrder(int rawValue) {
-  switch (rawValue) {
-  case static_cast<int>(PromptCompositionOrder::TaskBeforeMemory):
-    return PromptCompositionOrder::TaskBeforeMemory;
-  case static_cast<int>(PromptCompositionOrder::CacheStablePolicyFirst):
-  default:
+  if (rawValue < 0 || rawValue > static_cast<int>(PromptCompositionOrder::SourceTaskMemory))
     return PromptCompositionOrder::CacheStablePolicyFirst;
-  }
+  return static_cast<PromptCompositionOrder>(rawValue);
 }
 
 std::wstring promptCompositionOrderName(PromptCompositionOrder order) {
-  switch (order) {
-  case PromptCompositionOrder::TaskBeforeMemory:
-    return L"Runtime -> Policy -> Profile -> Task -> Memory -> Source";
-  case PromptCompositionOrder::CacheStablePolicyFirst:
-  default:
-    return L"Runtime -> Policy -> Profile -> Memory -> Task -> Source (cache-first)";
+  switch (sanitizePromptCompositionOrder(static_cast<int>(order))) {
+  case PromptCompositionOrder::TaskBeforeMemory: return L"Task → Memory → Source";
+  case PromptCompositionOrder::MemorySourceTask: return L"Memory → Source → Task";
+  case PromptCompositionOrder::TaskSourceMemory: return L"Task → Source → Memory";
+  case PromptCompositionOrder::SourceMemoryTask: return L"Source → Memory → Task";
+  case PromptCompositionOrder::SourceTaskMemory: return L"Source → Task → Memory";
+  default: return L"Memory → Task → Source (cache-first)";
   }
 }
 
@@ -254,18 +251,23 @@ bool promptCompositionOrderPrefersStablePrefix(PromptCompositionOrder order) {
 
 std::vector<PromptCompositionLayer>
 promptCompositionLayers(PromptCompositionOrder order) {
-  const std::vector<PromptCompositionLayer> policyFirst = {
+  std::vector<PromptCompositionLayer> layers = {
       PromptCompositionLayer::RuntimePolicy, PromptCompositionLayer::PromptPolicy,
       PromptCompositionLayer::TaskProfile, PromptCompositionLayer::OutputContract};
-  std::vector<PromptCompositionLayer> layers = policyFirst;
-  if (order == PromptCompositionOrder::TaskBeforeMemory) {
-    layers.insert(layers.end(), {PromptCompositionLayer::TaskData,
-                                 PromptCompositionLayer::MemoryData,
-                                 PromptCompositionLayer::SourceData});
-  } else {
-    layers.insert(layers.end(), {PromptCompositionLayer::MemoryData,
-                                 PromptCompositionLayer::TaskData,
-                                 PromptCompositionLayer::SourceData});
+  using L = PromptCompositionLayer;
+  switch (sanitizePromptCompositionOrder(static_cast<int>(order))) {
+  case PromptCompositionOrder::TaskBeforeMemory:
+    layers.insert(layers.end(), {L::TaskData, L::MemoryData, L::SourceData}); break;
+  case PromptCompositionOrder::MemorySourceTask:
+    layers.insert(layers.end(), {L::MemoryData, L::SourceData, L::TaskData}); break;
+  case PromptCompositionOrder::TaskSourceMemory:
+    layers.insert(layers.end(), {L::TaskData, L::SourceData, L::MemoryData}); break;
+  case PromptCompositionOrder::SourceMemoryTask:
+    layers.insert(layers.end(), {L::SourceData, L::MemoryData, L::TaskData}); break;
+  case PromptCompositionOrder::SourceTaskMemory:
+    layers.insert(layers.end(), {L::SourceData, L::TaskData, L::MemoryData}); break;
+  default:
+    layers.insert(layers.end(), {L::MemoryData, L::TaskData, L::SourceData}); break;
   }
   return layers;
 }

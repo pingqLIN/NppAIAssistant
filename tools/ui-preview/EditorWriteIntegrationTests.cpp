@@ -3,6 +3,7 @@
 #include "../../src/NppAIAssistant.cpp"
 #include <iostream>
 #include <cstdlib>
+#include <commdlg.h>
 
 namespace {
 std::string document = "abc";
@@ -107,6 +108,25 @@ int main() {
   applyPromptPresetToConfig(config, PromptPreset::Review);
   const auto review = buildPromptAssemblyResult(config, context, L"Review", false, L"x");
   check(review.fullPrompt.find(L"Prioritize concrete findings") != std::wstring::npos, "review preset has concrete criteria");
+  // Branching copies only local transcript state and does not dispatch a request.
+  g_localConversations.clear(); g_chatHistory.clear();
+  g_activeConversationId = 1; g_activeConversationIndex = 0;
+  addMessage(true, L"initial question"); addMessage(false, L"initial answer");
+  branchCurrentConversation();
+  check(g_localConversations.size() == 2 && g_activeConversationIndex == 1,
+        "Branch creates a new active local conversation");
+  check(g_localConversations[1].parentId == 1 && g_localConversations[1].branchPointMessageCount == 2,
+        "Branch preserves parent and transcript boundary");
+  check(g_chatHistory[0].content == L"initial question" && g_chatHistory[1].content == L"initial answer",
+        "Branch copies visible transcript");
+  check(!g_requestInProgress, "Branching does not issue a provider request");
+  addMessage(true, L"branch only");
+  switchLocalConversation(-1);
+  check(std::none_of(g_chatHistory.begin(), g_chatHistory.end(), [](const ChatMessage &m) {
+    return m.content == L"branch only";
+  }), "Original transcript remains separate from branch changes");
+  g_localConversations.clear(); g_chatHistory.clear();
+  g_activeConversationId = 1; g_activeConversationIndex = 0;
   // Use the actual system Rich Edit control to validate offsets and formatting.
   check(::LoadLibraryExW(L"Msftedit.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32) != nullptr, "Rich Edit load");
   HWND rich = ::CreateWindowExW(0, L"RICHEDIT50W", L"", WS_CHILD | ES_MULTILINE | ES_READONLY,
@@ -132,6 +152,33 @@ int main() {
   g_formatPreview = false; updateChatDisplay();
   check(getControlText(rich).find(L"**bold**") != std::wstring::npos, "raw reply preserved");
   check(document == "new", "display formatting does not change editor content");
+  g_chatHistory.clear();
+  addMessage(true, L"User task");
+  addMessage(false, L"Assistant reply");
+  updateChatDisplay();
+  auto text = getControlText(rich);
+  const auto userPos = text.find(L"User task");
+  const auto assistantPos = text.find(L"Assistant reply");
+  const auto paragraphAt = [&](size_t pos) {
+    // EM_FINDTEXTEX resolves CR/LF offsets using the control's own positions.
+    FINDTEXTEXW find{}; find.chrg = {0, -1};
+    find.lpstrText = const_cast<wchar_t *>(pos == userPos ? L"User task" : L"Assistant reply");
+    check(::SendMessageW(rich, EM_FINDTEXTEXW, FR_DOWN, reinterpret_cast<LPARAM>(&find)) >= 0,
+          "Message range in Rich Edit");
+    ::SendMessageW(rich, EM_EXSETSEL, 0, reinterpret_cast<LPARAM>(&find.chrgText));
+    PARAFORMAT2 para{}; para.cbSize = sizeof(para);
+    ::SendMessageW(rich, EM_GETPARAFORMAT, 0, reinterpret_cast<LPARAM>(&para));
+    return para;
+  };
+  check(userPos != std::wstring::npos && assistantPos != std::wstring::npos, "Both roles retain their text");
+  const auto userPara = paragraphAt(userPos), assistantPara = paragraphAt(assistantPos);
+  check(userPara.dxStartIndent > assistantPara.dxStartIndent, "User messages must have a distinct indent");
+  check(assistantPara.dxRightIndent > userPara.dxRightIndent, "Assistant messages must have a distinct right margin");
+
+  HWND input = ::CreateWindowExW(0, L"EDIT", L"Keep my draft", WS_CHILD | ES_MULTILINE,
+      0, 0, 300, 60, window, reinterpret_cast<HMENU>(IDC_AI_INPUT_EDIT), cls.hInstance, nullptr);
+  commandMenuInit();
+  check(g_funcItems[12]._pFunc == nullptr, "Duplicate preview menu command must be removed");
   g_panelUiFont = ::CreateFontW(16, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
       DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
       DEFAULT_QUALITY, DEFAULT_PITCH, L"Segoe UI");

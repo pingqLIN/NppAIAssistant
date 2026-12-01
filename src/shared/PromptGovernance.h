@@ -55,6 +55,10 @@ struct PromptSectionLockState {
 enum class PromptCompositionOrder {
   CacheStablePolicyFirst,
   TaskBeforeMemory,
+  MemorySourceTask,
+  TaskSourceMemory,
+  SourceMemoryTask,
+  SourceTaskMemory,
 };
 
 enum class PromptCompositionLayer {

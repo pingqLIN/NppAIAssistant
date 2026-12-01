@@ -45,6 +45,20 @@
 - 非機敏偏好設定儲存在 `%AppData%\Notepad++\plugins\config\NppAIAssistant.ini`。
 - 舊版 roaming secure blob 會在新版首次啟動時自動遷移。
 
+## 工作台與 AI 服務（尚未發布的開發分支）
+
+「AI 服務」分頁先放置預設提供商偏好設定，再以下拉選單選擇要編輯的服務，
+只顯示該來源的相關連線設定。工作台／Plugins 選單增加「編輯提示詞」與
+「編輯右鍵樣板」捷徑，可直接開啟指定設定；原本四個選取內容快捷命令
+不再出現在這兩處，但情境預設與 AI 右鍵模板仍予保留。
+
+模型參數預設 Auto，代表不額外傳送採樣或推理參數。已辨識的 OpenAI 推理
+模型提供 Low／Medium／High 推理強度；已辨識的 OpenAI 非推理模型、Gemini
+和 Chat Completions 模式的相容服務提供 Temperature／Top-P。不能確認支援
+的選項會停用；服務端是否接受該參數仍取決於實際模型。「提示詞與行為」
+分頁將提示詞預覽移到最上方，顯示各區塊啟用狀態，以及切換情境時新增、
+移除或修改的區塊。
+
 ## 提示詞組裝
 
 設定視窗提供單輪提示詞組裝器，可調整：
@@ -62,7 +76,7 @@
 - Prompt Policy
 - Identity
 - Rules
-- Memory
+- Manual Reference（可選的本地參考資料）
 - Runtime Context
 - Assignment
 - Scenario Modules
@@ -99,13 +113,13 @@ Scenario Modules 與 Output Contract。這些內建區塊預設鎖定；要編�
 
 這些 preset 不會加入隱藏記憶，只會調整當次請求的提示策略。
 
-## Memory 儲存
+## 手動參考資料（不是自動記憶）
 
-Memory 預設關閉。可在設定中的 `Memory...` 啟用可見的 Memory 區塊，並編輯會隨請求
-送出的記憶文字。預覽會顯示它是否關閉，或估計增加多少 token。
-
-Memory 以一般外掛設定明文儲存，不使用 DPAPI 機敏儲存。請勿放入 API Key、OAuth token、
-密碼、客戶私密資料，或任何不應出現在一般 Notepad++ 外掛設定檔的內容。
+原本的 Memory 欄位只能保存使用者自行輸入的本地參考文字，並在啟用時
+作為不可信資料加入請求；它不會自動召回對話，也沒有向量檢索。
+調整介面名稱不會刪除先前儲存的文字。這些文字以一般外掛設定明文
+儲存，並非 DPAPI 機密儲存空間，請勿存放 API Key、token、密碼或
+客戶私密資料。
 
 ## 功能邊界
 

@@ -106,20 +106,14 @@ $stagedHash = (Get-FileHash -LiteralPath (Join-Path $stageRoot "$($metadata.fold
 if ($stagedHash -ne $dllSha256) {
     throw 'Staged DLL differs from validated input.'
 }
-Copy-Item (Join-Path $pluginRoot "README.md") (Join-Path $docRoot "README.md") -Force
-if (Test-Path (Join-Path $repoRoot "README_zh-TW.md")) {
-    Copy-Item (Join-Path $repoRoot "README_zh-TW.md") (Join-Path $docRoot "README_zh-TW.md") -Force
+# Package documentation is deliberately independent of the repository README.
+$packageDocs = [ordered]@{
+    "docs\PACKAGE_README.md" = "README.md"
+    "docs\PACKAGE_README.zh-tw.md" = "README_zh-TW.md"
+    "LICENSE" = "LICENSE"
 }
-Copy-Item (Join-Path $repoRoot "LICENSE") (Join-Path $docRoot "LICENSE") -Force
-Copy-Item (Join-Path $repoRoot "docs\USAGE.md") (Join-Path $docRoot "USAGE.md") -Force
-if (Test-Path (Join-Path $repoRoot "docs\DEVELOPMENT_LOG.md")) {
-    Copy-Item (Join-Path $repoRoot "docs\DEVELOPMENT_LOG.md") (Join-Path $docRoot "DEVELOPMENT_LOG.md") -Force
-}
-if (Test-Path (Join-Path $repoRoot "docs\SECURITY_REMEDIATION.md")) {
-    Copy-Item (Join-Path $repoRoot "docs\SECURITY_REMEDIATION.md") (Join-Path $docRoot "SECURITY_REMEDIATION.md") -Force
-}
-if (Test-Path (Join-Path $repoRoot "docs\SECURITY_VERIFICATION.md")) {
-    Copy-Item (Join-Path $repoRoot "docs\SECURITY_VERIFICATION.md") (Join-Path $docRoot "SECURITY_VERIFICATION.md") -Force
+foreach ($source in $packageDocs.Keys) {
+    Copy-Item -LiteralPath (Join-Path $repoRoot $source) -Destination (Join-Path $docRoot $packageDocs[$source]) -Force
 }
 
 if (Test-Path $pdbPath) {

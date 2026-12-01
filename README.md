@@ -100,6 +100,10 @@ Ordinary right-click opens the native Notepad++ menu. **Ctrl + right-click** on 
 
 v0.2.0.6 implements OpenAI, Gemini, Claude, OpenRouter, LM Studio, and a generic OpenAI-compatible profile. Availability, model access, and usage charges depend on the selected provider. Copilot is currently paused.
 
+Source builds after v0.2.0.6 also accept HTTP base URLs in the generic OpenAI-compatible profile, for example `http://localhost:1234/v1`, `http://[::1]:1234/v1`, or `http://192.168.1.10:8000/v1`. HTTPS remains supported. Supply the service's base URL, without `/models`, `/chat/completions`, or `/responses`; the API key is optional. HTTP sends prompts and any key without encryption, so use it only with a trusted service and network. Non-loopback endpoints retain the trust confirmation. The separate LM Studio profile still requires `http://127.0.0.1:<port>/v1`.
+
+In these source builds, Settings fits the monitor's work area and supports resizing, scrollbars, and the mouse wheel. Tab navigation brings focused controls into view, including the bottom action buttons on either settings tab.
+
 | Output mode | Behavior in v0.2.0.6 |
 | --- | --- |
 | Text | Plain response for general editing and drafting. |

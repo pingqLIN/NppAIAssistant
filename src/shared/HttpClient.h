@@ -48,7 +48,8 @@ enum class HttpTransportPhase {
 // Simple HTTP client wrapper using WinHTTP
 class HttpClient {
 public:
-    using TransportObserver = std::function<void(HttpTransportPhase)>;
+    // Phase, HTTP status (if received), and WinHTTP error (if any).
+    using TransportObserver = std::function<void(HttpTransportPhase, DWORD, DWORD)>;
 
     // The observer is scoped to the calling worker thread so concurrent plugin
     // requests cannot expose or overwrite another request's telemetry.
@@ -80,7 +81,8 @@ private:
     static constexpr DWORD DEFAULT_TIMEOUT_MS = 30000;
     static DWORD _timeoutMs;
     static thread_local TransportObserver _threadTransportObserver;
-    static void notifyTransportPhase(HttpTransportPhase phase);
+    static void notifyTransportPhase(HttpTransportPhase phase,
+                                     DWORD statusCode = 0, DWORD winHttpError = 0);
     
     // Parse URL into components
     static bool parseUrl(

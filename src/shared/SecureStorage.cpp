@@ -18,6 +18,8 @@
 
 #include <Aclapi.h>
 #include <ShlObj.h>
+#include <algorithm>
+#include <filesystem>
 #include <fstream>
 #include <vector>
 #include <wincrypt.h>
@@ -210,26 +212,68 @@ std::wstring SecureStorage::decrypt(const std::vector<BYTE> &data) {
                          nullptr,                   // Optional prompt struct
                          CRYPTPROTECT_UI_FORBIDDEN, // No UI
                          &outputBlob)) {
-    std::wstring result = reinterpret_cast<wchar_t *>(outputBlob.pbData);
-    LocalFree(outputBlob.pbData);
-    if (description)
-      LocalFree(description);
+    std::wstring result;
+    try {
+      result.assign(reinterpret_cast<const wchar_t *>(outputBlob.pbData));
+    } catch (...) {
+      result.clear();
+    }
+    if (outputBlob.pbData) {
+      SecureZeroMemory(outputBlob.pbData, outputBlob.cbData);
+      LocalFree(outputBlob.pbData);
+    }
+    if (description) LocalFree(description);
     return result;
   }
 
+  if (description) LocalFree(description);
   return L"";
 }
 
 bool SecureStorage::writeToFile(const std::wstring &filePath,
                                 const std::vector<BYTE> &data) {
-  std::ofstream file(filePath, std::ios::binary | std::ios::trunc);
-  if (!file.is_open())
+  if (filePath.empty() || data.empty()) return false;
+
+  const std::filesystem::path destination(filePath);
+  const std::filesystem::path parent = destination.parent_path();
+  if (parent.empty()) return false;
+
+  wchar_t temporaryPath[MAX_PATH]{};
+  if (!GetTempFileNameW(parent.c_str(), L"NPK", 0, temporaryPath)) {
     return false;
+  }
 
-  file.write(reinterpret_cast<const char *>(data.data()), data.size());
-  file.close();
+  HANDLE file = CreateFileW(temporaryPath, GENERIC_WRITE, 0, nullptr,
+                            CREATE_ALWAYS,
+                            FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_WRITE_THROUGH,
+                            nullptr);
+  if (file == INVALID_HANDLE_VALUE) {
+    DeleteFileW(temporaryPath);
+    return false;
+  }
 
-  return true;
+  bool succeeded = true;
+  size_t offset = 0;
+  while (offset < data.size()) {
+    const DWORD chunk = static_cast<DWORD>(
+        std::min<size_t>(data.size() - offset, MAXDWORD));
+    DWORD written = 0;
+    if (!WriteFile(file, data.data() + offset, chunk, &written, nullptr) ||
+        written != chunk) {
+      succeeded = false;
+      break;
+    }
+    offset += written;
+  }
+  if (succeeded && !FlushFileBuffers(file)) succeeded = false;
+  CloseHandle(file);
+
+  if (succeeded) {
+    succeeded = MoveFileExW(temporaryPath, filePath.c_str(),
+                            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+  }
+  if (!succeeded) DeleteFileW(temporaryPath);
+  return succeeded;
 }
 
 std::vector<BYTE> SecureStorage::readFromFile(const std::wstring &filePath) {
@@ -244,7 +288,9 @@ std::vector<BYTE> SecureStorage::readFromFile(const std::wstring &filePath) {
 
   data.resize(static_cast<size_t>(size));
   file.read(reinterpret_cast<char *>(data.data()), size);
+  const bool complete = file.good() || (file.eof() && file.gcount() == size);
   file.close();
+  if (!complete) data.clear();
 
   return data;
 }
@@ -311,22 +357,23 @@ std::wstring SecureStorage::loadApiKey(const std::wstring &keyName) {
 }
 
 bool SecureStorage::deleteApiKey(const std::wstring &keyName) {
-  if (keyName.empty())
-    return false;
+  if (keyName.empty()) return false;
 
-  bool deleted = false;
-
+  // Deletion is idempotent: an already-absent optional credential is a
+  // successful desired state, not a persistence failure.
+  bool succeeded = true;
   const std::wstring localPath = getKeyFilePath(keyName);
-  if (!localPath.empty() && fileExists(localPath)) {
-    deleted = DeleteFile(localPath.c_str()) != 0 || deleted;
+  if (!localPath.empty() && fileExists(localPath) &&
+      !DeleteFileW(localPath.c_str())) {
+    succeeded = false;
   }
 
   const std::wstring legacyPath = getKeyFilePath(getLegacyStoragePath(), keyName);
-  if (!legacyPath.empty() && fileExists(legacyPath)) {
-    deleted = DeleteFile(legacyPath.c_str()) != 0 || deleted;
+  if (!legacyPath.empty() && fileExists(legacyPath) &&
+      !DeleteFileW(legacyPath.c_str())) {
+    succeeded = false;
   }
-
-  return deleted;
+  return succeeded;
 }
 
 bool SecureStorage::hasApiKey(const std::wstring &keyName) {

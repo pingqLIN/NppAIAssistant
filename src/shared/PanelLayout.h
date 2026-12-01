@@ -8,8 +8,8 @@ namespace PanelLayout {
 
 enum Control {
   Title, Settings, Provider, Model, Profile, Output, Preview, NewConversation,
-  Branch, FontPlus, FontMinus, Order, Status, History, Splitter, Input,
-  Hint, Send, Destination, Reply, InsertReply, ViewMode, Count
+  Branch, FontPlus, FontMinus, Status, History, Splitter, Input, Hint, Send,
+  Destination, Reply, InsertReply, ViewMode, GenerationRow, Count
 };
 
 struct Rect {
@@ -24,8 +24,8 @@ struct Metrics {
   int send = 88, font = 32, preferredInput = 88;
 };
 
-// All geometry is computed before touching HWNDs. Collapsed panels are valid:
-// never give a child a negative extent or let a control cover another row.
+// Prompt assembly is configured in Settings. The workbench stays focused on
+// conversation, editor input and output destination; no prompt tree or drag UI.
 inline std::array<Rect, Count> compute(int width, int height, Metrics m) {
   std::array<Rect, Count> r{};
   width = std::max(0, width);
@@ -39,16 +39,19 @@ inline std::array<Rect, Count> compute(int width, int height, Metrics m) {
         top + h <= bottom) r[id] = {x, top, w, h};
   };
   const bool stackedSend = content < m.preview + m.send + m.gap;
-  const int footer = (stackedSend ? 2 * m.row + m.gap : m.row) + m.text + 2 * m.gap;
+  const int footer = (stackedSend ? 2 * m.row + m.gap : m.row) +
+                     m.text + 2 * m.gap;
   const int minimumBody = m.row * 4 + footer + 2 * (m.row + m.gap);
-  const auto roomForRow = [&] { return bottom - y >= minimumBody + m.row + m.gap; };
+  const auto roomForRow = [&] {
+    return bottom - y >= minimumBody + m.row + m.gap;
+  };
+
   if (roomForRow()) {
     const int settings = std::min(content, m.settings);
     put(Title, inset, y, content - settings - m.gap, m.row);
     put(Settings, width - inset - settings, y, settings, m.row);
     y += m.row + m.gap;
   }
-  // Full-width selectors on a narrow dock keep model names discoverable.
   if (roomForRow()) {
     const bool twoColumns = content >= 16 * m.row;
     const int provider = twoColumns ? (content - m.gap) * 2 / 5 : content;
@@ -88,18 +91,23 @@ inline std::array<Rect, Count> compute(int width, int height, Metrics m) {
     put(ViewMode, inset, y, content, m.row);
     y += m.row + m.gap;
   }
+  if (roomForRow()) {
+    put(GenerationRow, inset, y, content, m.row);
+    y += m.row + m.gap;
+  }
   if (bottom - y > minimumBody + m.text) {
     put(Status, inset, y, content, m.text);
     y += m.text + m.gap;
   }
+
   const int sendY = bottom - m.row;
   const int previewY = stackedSend ? sendY - m.row - m.gap : sendY;
   const int destinationY = previewY - m.row - m.gap;
   const int hintY = destinationY - m.text - m.gap;
   const int body = std::max(0, hintY - m.gap - y - m.row - m.gap);
   const int divider = std::min(m.gap, body);
-  const int inputHeight = std::clamp(m.preferredInput, 0,
-                                    std::max(0, (body - divider) * 2 / 3));
+  const int inputHeight = std::clamp(
+      m.preferredInput, 0, std::max(0, (body - divider) * 2 / 3));
   const int historyHeight = std::max(0, body - divider - inputHeight);
   put(History, inset, y, content, historyHeight);
   const int replyY = y + historyHeight;
@@ -111,6 +119,7 @@ inline std::array<Rect, Count> compute(int width, int height, Metrics m) {
   const int splitY = replyY + m.row + m.gap;
   put(Splitter, inset, splitY, content, divider);
   put(Input, inset, splitY + divider, content, inputHeight);
+
   const int sendWidth = std::min(content, m.send);
   put(Send, width - inset - sendWidth, sendY, sendWidth, m.row);
   put(Preview, inset, previewY, std::min(content, m.preview), m.row);

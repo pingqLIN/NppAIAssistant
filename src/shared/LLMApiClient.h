@@ -28,6 +28,13 @@ struct HttpResponse;
 enum class CompatibleApiMode { ChatCompletions = 0, Responses = 1 };
 
 
+// Negative numeric values mean no override: use the provider's own defaults.
+struct GenerationOptions {
+  std::wstring reasoningEffort;
+  int temperatureTenths = -1;
+  int topPPercent = -1;
+};
+
 struct LLMResponse {
   bool success = false;
   std::wstring content;
@@ -64,22 +71,25 @@ public:
   static LLMResponse callOpenAI(const std::wstring &apiKey,
                                 const std::wstring &prompt,
                                 const std::wstring &model = L"gpt-4o-mini",
-                                const StructuredOutputConfig &structuredOutput = {});
+                                const StructuredOutputConfig &structuredOutput = {},
+                                const GenerationOptions &generation = {});
 
   static LLMResponse callGemini(const std::wstring &apiKey,
                                 const std::wstring &prompt,
-                                const std::wstring &model = L"gemini-2.0-flash");
+                                const std::wstring &model = L"gemini-3.6-flash",
+                                const GenerationOptions &generation = {});
 
   static LLMResponse
   callClaude(const std::wstring &apiKey, const std::wstring &prompt,
-             const std::wstring &model = L"claude-sonnet-4-20250514",
+             const std::wstring &model = L"claude-sonnet-5-5",
              const std::wstring &cacheStablePrefix = L"");
 
   static LLMResponse callOpenAICompatible(
       const std::wstring &baseUrl, const std::wstring &apiKey,
       const std::wstring &prompt, const std::wstring &model,
       CompatibleApiMode mode, bool loopback = false,
-      const StructuredOutputConfig &structuredOutput = {});
+      const StructuredOutputConfig &structuredOutput = {},
+      const GenerationOptions &generation = {});
 
   static LLMResponse callOpenRouter(const std::wstring &apiKey,
                                     const std::wstring &prompt,

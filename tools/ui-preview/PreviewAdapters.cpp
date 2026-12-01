@@ -23,6 +23,12 @@ HttpResponse blocked() {
 }
 
 std::wstring SettingsStorage::getConfigFilePath() { return L""; }
+// UI preview must never create real backup files or mutate user settings.
+bool SettingsStorage::backupLegacyPromptOverride(
+    const std::wstring &, std::wstring &backupPath) {
+  backupPath.clear();
+  return false;
+}
 int SettingsStorage::loadSchemaVersion() { return schema; }
 bool SettingsStorage::saveSchemaVersion(int value) { schema = value; return true; }
 void SettingsStorage::beginWriteBatch() {}

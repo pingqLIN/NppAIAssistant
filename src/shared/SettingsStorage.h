@@ -22,6 +22,10 @@
 class SettingsStorage {
 public:
   static std::wstring getConfigFilePath();
+  // Creates a new recoverable UTF-8 backup beside the configured INI.
+  // Never overwrites existing backups; fails closed on invalid config paths.
+  static bool backupLegacyPromptOverride(const std::wstring &content,
+                                         std::wstring &backupPath);
 
   static int loadSchemaVersion();
   static bool saveSchemaVersion(int version);

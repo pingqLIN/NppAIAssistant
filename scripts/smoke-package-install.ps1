@@ -38,6 +38,34 @@ if ($RequirePluginsAdminReady -and -not $manifest.pluginsAdminReady) {
     throw "Package is not Plugins Admin ready: $($manifest.pluginsAdminReadiness)"
 }
 
+$computedHash = (Get-FileHash $zipItem.FullName -Algorithm SHA256).Hash.ToUpperInvariant()
+if ($computedHash -ne $manifest.sha256) {
+    throw "Package SHA-256 mismatch. Manifest=$($manifest.sha256) Computed=$computedHash"
+}
+
+# Check the archive itself before extraction so duplicate and unexpected paths
+# cannot disappear during installation on a case-insensitive filesystem.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$archive = [System.IO.Compression.ZipFile]::OpenRead($zipItem.FullName)
+try {
+    $actualFiles = @($archive.Entries | ForEach-Object { $_.FullName.Replace("\", "/") } |
+        Where-Object { -not $_.EndsWith("/") })
+} finally {
+    $archive.Dispose()
+}
+$folder = $manifest.folderName
+$expectedFiles = @(
+    "$folder.dll",
+    "doc/$folder/README.md",
+    "doc/$folder/README_zh-TW.md",
+    "doc/$folder/LICENSE"
+)
+$missingFiles = @($expectedFiles | Where-Object { $actualFiles -cnotcontains $_ })
+$unexpectedFiles = @($actualFiles | Where-Object { $expectedFiles -cnotcontains $_ })
+if ($actualFiles.Count -ne $expectedFiles.Count -or $missingFiles.Count -or $unexpectedFiles.Count) {
+    throw "Package file allowlist mismatch. Expected=$($expectedFiles.Count) Actual=$($actualFiles.Count) Missing=[$($missingFiles -join ', ')] Unexpected=[$($unexpectedFiles -join ', ')]"
+}
+
 if ([string]::IsNullOrWhiteSpace($OutDir)) {
     $OutDir = Join-Path $repoRoot "dist\smoke-install"
 }
@@ -65,7 +93,7 @@ if ($pdbFiles) {
 }
 
 $docRoot = Join-Path $extractRoot "doc\$($manifest.folderName)"
-$requiredDocs = @("README.md", "USAGE.md", "LICENSE")
+$requiredDocs = @("README.md", "README_zh-TW.md", "LICENSE")
 foreach ($requiredDoc in $requiredDocs) {
     $docPath = Join-Path $docRoot $requiredDoc
     if (-not (Test-Path $docPath)) {
@@ -75,11 +103,6 @@ foreach ($requiredDoc in $requiredDocs) {
 
 New-Item -ItemType Directory -Force -Path $pluginInstallRoot | Out-Null
 Copy-Item $rootDllPath (Join-Path $pluginInstallRoot "$($manifest.folderName).dll") -Force
-
-$computedHash = (Get-FileHash $zipItem.FullName -Algorithm SHA256).Hash.ToUpperInvariant()
-if ($computedHash -ne $manifest.sha256) {
-    throw "Package SHA-256 mismatch. Manifest=$($manifest.sha256) Computed=$computedHash"
-}
 
 [pscustomobject]@{
     ZipPath = $zipItem.FullName

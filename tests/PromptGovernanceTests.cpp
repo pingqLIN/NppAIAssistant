@@ -1,4 +1,5 @@
 #include "PromptGovernance.h"
+#include <algorithm>
 
 #include <cstdlib>
 #include <iostream>
@@ -146,6 +147,19 @@ int main() {
              taskFirstLayers[5] == PromptCompositionLayer::MemoryData &&
              taskFirstLayers[6] == PromptCompositionLayer::SourceData,
          "task-first order changes only task and memory ordering");
+  for (int value = 0; value <= static_cast<int>(PromptCompositionOrder::SourceTaskMemory); ++value) {
+    const auto order = sanitizePromptCompositionOrder(value);
+    const auto layers = promptCompositionLayers(order);
+    expect(layers.size() == 7 && isSafePromptCompositionLayerSequence(layers),
+           "every data permutation retains policy before request data");
+    for (auto type : {PromptCompositionLayer::TaskData, PromptCompositionLayer::MemoryData,
+                      PromptCompositionLayer::SourceData})
+      expect(std::count(layers.begin(), layers.end(), type) == 1,
+             "every data section appears once");
+    for (int other = 0; other < value; ++other)
+      expect(promptCompositionLayers(static_cast<PromptCompositionOrder>(other)) != layers,
+             "data permutations must differ");
+  }
   expect(!isSafePromptCompositionLayerSequence(
              {PromptCompositionLayer::RuntimePolicy,
               PromptCompositionLayer::TaskData,

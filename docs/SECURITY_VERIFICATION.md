@@ -6,7 +6,7 @@ Use this checklist when validating secret handling changes or preparing a releas
 
 1. Run `scripts/verify-security-regressions.ps1`.
 2. Confirm the script reports only `PASS` lines.
-3. Run `scripts/Test-ReleaseSource.ps1` for the x64 build, executable tests, compiled resource checks and DLL contract checks.
+3. Run `scripts/Test-ReleaseSource.ps1` for the x64 build, executable tests, compiled resource checks, DLL contract checks, and package/DLL SHA-256 provenance tests.
 
 ## Storage split
 

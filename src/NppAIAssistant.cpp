@@ -70,6 +70,7 @@ constexpr int kMinDisplayScalePercent = 80;
 constexpr int kMaxDisplayScalePercent = 150;
 constexpr size_t kMaxMemoryChars = 3600;
 constexpr size_t kPromptComposerMaxChars = 1024 * 1024;
+constexpr size_t kMaxAttachedDocumentBytes = 256 * 1024;
 constexpr size_t kPromptComposerEditMaxChars = kPromptComposerMaxChars * 2;
 constexpr size_t kMaxModelIdChars = 8192;
 constexpr size_t kMaxCompatibleDisplayNameChars = 128;
@@ -353,6 +354,7 @@ struct LocalConversationSession {
 struct PromptRequestInput {
   std::wstring taskInstruction;
   std::wstring sourceContext;
+  bool attachesActiveDocument = false;
 };
 
 struct AiRequest {
@@ -604,6 +606,7 @@ struct PromptDraftState {
   std::vector<PromptCatalog::Item> taskTemplates;
   int selectedTaskTemplateIndex = -1;
   std::wstring sourceContext;
+  bool attachesActiveDocument = false;
   std::wstring assembledPrompt;
   std::wstring assembledStablePrefix;
   PromptAssemblyManifest assemblyManifest;
@@ -3280,6 +3283,7 @@ void setRequestControlsEnabled(bool enabled) {
   ::EnableWindow(::GetDlgItem(g_panel, IDC_AI_PROFILE_COMBO), enabled);
   ::EnableWindow(::GetDlgItem(g_panel, IDC_AI_OUTPUT_MODE_COMBO), enabled);
   ::EnableWindow(::GetDlgItem(g_panel, IDC_AI_PREVIEW_CHECK), enabled);
+  ::EnableWindow(::GetDlgItem(g_panel, IDC_AI_ATTACH_DOCUMENT_CHECK), enabled);
   ::EnableWindow(::GetDlgItem(g_panel, IDC_AI_NEW_CONVERSATION_BUTTON), enabled);
   ::EnableWindow(::GetDlgItem(g_panel, IDC_AI_BRANCH_BUTTON), enabled);
 }
@@ -3878,6 +3882,48 @@ std::wstring getDocumentRangeText(HWND scintilla, Sci_Position start,
   return result;
 }
 
+enum class DocumentAttachmentStatus { Ready, Empty, TooLarge, Unreadable };
+
+DocumentAttachmentStatus captureDocumentAttachment(HWND editor,
+                                                   std::wstring &text) {
+  text.clear();
+  if (!editor || !::IsWindow(editor)) return DocumentAttachmentStatus::Unreadable;
+
+  const LRESULT length = ::SendMessageW(editor, SCI_GETLENGTH, 0, 0);
+  if (length < 0) return DocumentAttachmentStatus::Unreadable;
+  if (length == 0) return DocumentAttachmentStatus::Empty;
+  if (static_cast<size_t>(length) > kMaxAttachedDocumentBytes)
+    return DocumentAttachmentStatus::TooLarge;
+
+  // Read the current Scintilla buffer, including unsaved edits. Never open
+  // files on disk or iterate over the other tabs.
+  std::vector<char> bytes(static_cast<size_t>(length) + 1, '\0');
+  Sci_TextRangeFull range{};
+  range.chrg.cpMin = 0;
+  range.chrg.cpMax = static_cast<Sci_Position>(length);
+  range.lpstrText = bytes.data();
+  if (::SendMessageW(editor, SCI_GETTEXTRANGEFULL, 0,
+                     reinterpret_cast<LPARAM>(&range)) != length ||
+      std::find(bytes.begin(), bytes.end() - 1, '\0') != bytes.end() - 1)
+    return DocumentAttachmentStatus::Unreadable;
+
+  const auto codePage = static_cast<UINT>(
+      ::SendMessageW(editor, SCI_GETCODEPAGE, 0, 0));
+  const UINT windowsCodePage = codePage ? codePage : CP_ACP;
+  const DWORD flags = windowsCodePage == CP_UTF8 ? MB_ERR_INVALID_CHARS : 0;
+  const auto byteCount = static_cast<int>(length);
+  const int count = ::MultiByteToWideChar(windowsCodePage, flags, bytes.data(),
+                                          byteCount, nullptr, 0);
+  if (count <= 0) return DocumentAttachmentStatus::Unreadable;
+  text.resize(static_cast<size_t>(count));
+  if (::MultiByteToWideChar(windowsCodePage, flags, bytes.data(), byteCount,
+                            text.data(), count) != count) {
+    text.clear();
+    return DocumentAttachmentStatus::Unreadable;
+  }
+  return DocumentAttachmentStatus::Ready;
+}
+
 int getScintillaView(HWND scintilla) {
   if (scintilla == g_nppData._scintillaMainHandle) {
     return MAIN_VIEW;
@@ -4331,7 +4377,9 @@ void resizePanelControls() {
   metrics.row = px(30);
   metrics.text = px(22);
   metrics.settings = measuredWidth(IDC_AI_SETTINGS_BUTTON, px(76), px(24));
-  metrics.preview = measuredWidth(IDC_AI_PREVIEW_CHECK, px(160), px(30));
+  metrics.preview = measuredWidth(IDC_AI_PREVIEW_CHECK, px(115), px(26));
+  metrics.attachDocument =
+      measuredWidth(IDC_AI_ATTACH_DOCUMENT_CHECK, px(140), px(26));
   metrics.newConversation = measuredWidth(IDC_AI_NEW_CONVERSATION_BUTTON, px(64), px(20));
   metrics.branch = measuredWidth(IDC_AI_BRANCH_BUTTON, px(60), px(20));
   metrics.send = measuredWidth(IDC_AI_SEND_BUTTON, px(88), px(32));
@@ -4347,7 +4395,8 @@ void resizePanelControls() {
       IDC_AI_REQUEST_STATUS_STATIC, IDC_AI_CHAT_HISTORY,
       IDC_AI_INPUT_SPLITTER, IDC_AI_INPUT_EDIT, IDC_AI_INPUT_HINT,
       IDC_AI_SEND_BUTTON, IDC_AI_DESTINATION_COMBO, IDC_AI_REPLY_COMBO,
-      IDC_AI_INSERT_REPLY_BUTTON, IDC_AI_VIEW_COMBO, IDC_AI_GENERATION_ROW};
+      IDC_AI_INSERT_REPLY_BUTTON, IDC_AI_VIEW_COMBO, IDC_AI_GENERATION_ROW,
+      IDC_AI_ATTACH_DOCUMENT_CHECK};
   for (int i = 0; i < PanelLayout::Count; ++i) {
     HWND control = ::GetDlgItem(g_panel, ids[i]);
     const auto &rect = layout[i];
@@ -4548,6 +4597,9 @@ void applyLocalizedPanelText() {
           : (uiText(L"Shift + Enter for a new line", L"Shift + Enter 換行", L"Shift + Enter で改行", L"Shift + Enter para nueva línea")));
 
   updatePreviewToggleText();
+  ::SetDlgItemTextW(g_panel, IDC_AI_ATTACH_DOCUMENT_CHECK,
+      uiText(L"Attach active document", L"附帶開啟文件",
+             L"編集中の文書を添付", L"Adjuntar documento activo"));
   syncEditorOutputControls();
   ::SetWindowTextW(::GetDlgItem(g_panel, IDC_AI_NEW_CONVERSATION_BUTTON),
                    uiText(L"New", L"新對話", L"新規", L"Nueva"));
@@ -6662,6 +6714,13 @@ void updatePromptComposerStatus(HWND hwnd, const PromptDraftState &draft) {
              std::to_wstring(finalTokens) + L".";
   }
   ::SetWindowTextW(::GetDlgItem(hwnd, IDC_COMPOSER_STATUS_STATIC), status.c_str());
+  std::wstring attachment;
+  if (draft.attachesActiveDocument) {
+    attachment = uiText(L"Active document attached", L"已附帶目前文件",
+                        L"編集中の文書を添付済み", L"Documento activo adjunto");
+  }
+  ::SetDlgItemTextW(hwnd, IDC_COMPOSER_ATTACHED_DOCUMENT_STATIC,
+                    attachment.c_str());
   const GovernanceProfile governance = buildGovernanceProfile(
       draft.config, draft.forceCodeOnlyOutput);
   const std::wstring composition =
@@ -6948,6 +7007,7 @@ bool composeAndDispatchPrompt(const PromptRequestInput &input,
   draft.userPrompt = normalizePromptLineEndings(input.taskInstruction);
   draft.finalPrompt = draft.userPrompt;
   draft.sourceContext = normalizePromptLineEndings(input.sourceContext);
+  draft.attachesActiveDocument = input.attachesActiveDocument;
   draft.selection = selection;
   draft.assemblyContext = capturePromptAssemblyContext(selection);
   draft.replaceSelection = replaceSelection;
@@ -6992,10 +7052,38 @@ bool composeAndDispatchPrompt(const PromptRequestInput &input,
   return true;
 }
 
-void sendPrompt(const std::wstring &prompt) {
-  if (composeAndDispatchPrompt({prompt, L""}, false, {}, g_editorDestination)) {
-    clearInput();
+void sendPrompt(const std::wstring &prompt, bool attachActiveDocument = false) {
+  if (prompt.empty()) return;
+  PromptRequestInput input{prompt, L""};
+  if (attachActiveDocument && !g_requestInProgress) {
+    int view = -1;
+    ::SendMessageW(g_nppData._nppHandle, NPPM_GETCURRENTSCINTILLA, 0,
+                   reinterpret_cast<LPARAM>(&view));
+    const HWND editor = view == MAIN_VIEW ? g_nppData._scintillaMainHandle
+        : view == SUB_VIEW ? g_nppData._scintillaSecondHandle : nullptr;
+    const auto status = captureDocumentAttachment(
+        getBufferIdForView(view) ? editor : nullptr, input.sourceContext);
+    if (status != DocumentAttachmentStatus::Ready) {
+      const wchar_t *reason = status == DocumentAttachmentStatus::TooLarge
+          ? uiText(L"The active document exceeds 256 KiB. Use a selection instead.",
+                   L"目前文件超過 256 KiB，請改用選取文字。",
+                   L"文書が 256 KiB を超えています。選択範囲を使用してください。",
+                   L"El documento supera 256 KiB. Usa una selección.")
+          : status == DocumentAttachmentStatus::Empty
+          ? uiText(L"The active document is empty.", L"目前文件是空白的。",
+                   L"文書が空です。", L"El documento está vacío.")
+          : uiText(L"The active document could not be read as text.",
+                   L"無法將目前文件讀取為文字。",
+                   L"文書をテキストとして読み取れません。",
+                   L"No se pudo leer el documento como texto.");
+      ::MessageBoxW(g_nppData._nppHandle, reason, kPluginName,
+                    MB_OK | MB_ICONINFORMATION);
+      return;
+    }
+    input.attachesActiveDocument = true;
   }
+  if (composeAndDispatchPrompt(input, false, {}, g_editorDestination))
+    clearInput();
 }
 
 void populatePromptSectionTokenCombo(HWND combo) {
@@ -9727,7 +9815,9 @@ INT_PTR CALLBACK PanelDlgProc(HWND hwnd, UINT message, WPARAM wParam,
       return TRUE;
     }
     case IDC_AI_SEND_BUTTON: {
-      sendPrompt(getControlText(::GetDlgItem(hwnd, IDC_AI_INPUT_EDIT)));
+      sendPrompt(getControlText(::GetDlgItem(hwnd, IDC_AI_INPUT_EDIT)),
+                 ::IsDlgButtonChecked(hwnd, IDC_AI_ATTACH_DOCUMENT_CHECK) ==
+                     BST_CHECKED);
       return TRUE;
     }
 

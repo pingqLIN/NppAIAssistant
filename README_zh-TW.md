@@ -29,6 +29,7 @@
 <td width="52%" valign="top">
 
 - **預覽與 token 預估**：透過 **Effective Prompt (Read-only)** 與工作台 **Preview: On**，在送出前檢視組裝後的提示詞與各區塊／總計輸入 token 預估。
+- **選擇性附帶目前文件**：勾選預覽控制旁的 **Attach active document**，即可將目前作用中的編輯器緩衝區（包含尚未儲存的修改，最多 256 KiB）作為未受信任的來源上下文附加；送出前 Composer 預覽會明確標示。
 - **分區鎖定與執行期驗證**：內建區塊預設鎖定（`Lock section`），提供依方案分開儲存的 **Scenario Modules**、變數替換（`{{PROVIDER}}`、`{{MODEL}}`、`{{LANGUAGE}}`、`{{TIMESTAMP}}`），並由 C++ 執行期負責驗證與寫入防護。
 - **本機檔案化管理**：可重複使用的 **Prompt Groups**（`.npprompt`）與匯入參考文件皆以本機純文字檔儲存，可直接用 Notepad++ 編輯並納入版控（內建工具樣板見 [`templates/prompts/`](templates/prompts/)，詳細說明請見[提示詞治理](docs/PROMPT_GOVERNANCE.zh-tw.md)）。
 

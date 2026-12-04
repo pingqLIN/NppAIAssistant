@@ -35,13 +35,13 @@ Project & issue tracker: [GitHub](https://github.com/pingqLIN/NppAIAssistant). T
 ### 2.2 Send Preview & Input Drafts
 1. **Verify before sending:** Leave **Preview: On** checked next to **Send** to open **Compose AI Prompt** before transmission.
 2. **Inspect & adjust:** Review assembly status, local estimated input tokens, and optionally edit the final task, preset, or output choice.
-3. **Safe cancel:** Cancelling the preview starts no network request and preserves your composer draft.
+3. **Attach active document (optional):** Enable **Attach active document** beside the preview control to include the live Scintilla buffer, including unsaved edits, up to **256 KiB**. It is passed as untrusted **Source Context**; the plugin does not open files from disk or inspect other tabs. The Composer preview discloses the attachment and counts it in the local token estimate.
+4. **Safe cancel:** Cancelling the preview starts no network request and preserves your composer draft.
 
 ### 2.3 Reply Format vs. Local View
 - **Reply format** asks the model for `Text`, `Markdown`, `JSON`, or `Structured JSON`.
 - **View** controls only local rendering of the received reply (for example, requesting `Markdown` and toggling between formatted display and raw source).
 - **Zero extra calls:** Switching **View** makes no new AI request and never modifies the original text used for [editor output](EDITOR_OUTPUT.md).
-
 ### 2.4 Role Styling & High-Contrast Support
 - Conversation entries use explicit bold role headers, distinct paragraph margins, and pale blue/green text backgrounds.
 - Code keeps a monospace font, and both display modes preserve role distinction.

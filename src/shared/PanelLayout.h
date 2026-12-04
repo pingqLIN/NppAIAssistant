@@ -9,7 +9,7 @@ namespace PanelLayout {
 enum Control {
   Title, Settings, Provider, Model, Profile, Output, Preview, NewConversation,
   Branch, FontPlus, FontMinus, Status, History, Splitter, Input, Hint, Send,
-  Destination, Reply, InsertReply, ViewMode, GenerationRow, Count
+  Destination, Reply, InsertReply, ViewMode, GenerationRow, AttachDocument, Count
 };
 
 struct Rect {
@@ -19,8 +19,8 @@ struct Rect {
 
 struct Metrics {
   int margin = 12, gap = 8, row = 30, text = 22;
-  int settings = 76, preview = 160, newConversation = 64, branch = 60;
-  int insertReply = 120;
+  int settings = 76, preview = 115, newConversation = 64, branch = 60;
+  int insertReply = 120, attachDocument = 140;
   int send = 88, font = 32, preferredInput = 88;
 };
 
@@ -38,8 +38,12 @@ inline std::array<Rect, Count> compute(int width, int height, Metrics m) {
     if (w > 0 && h > 0 && x >= 0 && top >= 0 && x + w <= width &&
         top + h <= bottom) r[id] = {x, top, w, h};
   };
-  const bool stackedSend = content < m.preview + m.send + m.gap;
-  const int footer = (stackedSend ? 2 * m.row + m.gap : m.row) +
+  const int checkboxWidth = m.preview + m.attachDocument + m.gap;
+  const bool stackedSend = content < checkboxWidth + m.send + m.gap;
+  const bool stackedChecks = content < checkboxWidth;
+  const int footerRows = 1 + static_cast<int>(stackedSend) +
+                         static_cast<int>(stackedChecks);
+  const int footer = footerRows * m.row + (footerRows - 1) * m.gap +
                      m.text + 2 * m.gap;
   const int minimumBody = m.row * 4 + footer + 2 * (m.row + m.gap);
   const auto roomForRow = [&] {
@@ -101,7 +105,8 @@ inline std::array<Rect, Count> compute(int width, int height, Metrics m) {
   }
 
   const int sendY = bottom - m.row;
-  const int previewY = stackedSend ? sendY - m.row - m.gap : sendY;
+  const int attachY = stackedSend ? sendY - m.row - m.gap : sendY;
+  const int previewY = stackedChecks ? attachY - m.row - m.gap : attachY;
   const int destinationY = previewY - m.row - m.gap;
   const int hintY = destinationY - m.text - m.gap;
   const int body = std::max(0, hintY - m.gap - y - m.row - m.gap);
@@ -123,6 +128,8 @@ inline std::array<Rect, Count> compute(int width, int height, Metrics m) {
   const int sendWidth = std::min(content, m.send);
   put(Send, width - inset - sendWidth, sendY, sendWidth, m.row);
   put(Preview, inset, previewY, std::min(content, m.preview), m.row);
+  put(AttachDocument, stackedChecks ? inset : inset + m.preview + m.gap,
+      attachY, std::min(content, m.attachDocument), m.row);
   put(Hint, inset, hintY, content, m.text);
   put(Destination, inset, destinationY, content, m.row);
   return r;

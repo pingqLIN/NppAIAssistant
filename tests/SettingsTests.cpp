@@ -56,6 +56,35 @@ std::vector<DWORD> renderSettingsPage(HWND dialog, const RECT &area) {
   return sample;
 }
 
+struct AttachmentEditorFixture {
+  std::string bytes;
+  UINT codePage = CP_UTF8;
+  bool failRead = false;
+};
+
+LRESULT CALLBACK attachmentEditorProc(HWND window, UINT message, WPARAM wp,
+                                      LPARAM lp) {
+  if (message == WM_NCCREATE) {
+    const auto *create = reinterpret_cast<const CREATESTRUCTW *>(lp);
+    ::SetWindowLongPtrW(window, GWLP_USERDATA,
+                       reinterpret_cast<LONG_PTR>(create->lpCreateParams));
+  }
+  const auto *fixture = reinterpret_cast<const AttachmentEditorFixture *>(
+      ::GetWindowLongPtrW(window, GWLP_USERDATA));
+  if (fixture) {
+    if (message == SCI_GETLENGTH) return fixture->bytes.size();
+    if (message == SCI_GETCODEPAGE) return fixture->codePage;
+    if (message == SCI_GETTEXTRANGEFULL) {
+      const auto *range = reinterpret_cast<const Sci_TextRangeFull *>(lp);
+      if (fixture->failRead || range->chrg.cpMin != 0 ||
+          static_cast<size_t>(range->chrg.cpMax) != fixture->bytes.size()) return 0;
+      fixture->bytes.copy(range->lpstrText, fixture->bytes.size());
+      return fixture->bytes.size();
+    }
+  }
+  return ::DefWindowProcW(window, message, wp, lp);
+}
+
 bool inside(HWND dialog, HWND control) {
   RECT rect{}, client{};
   ::GetWindowRect(control, &rect);
@@ -526,10 +555,45 @@ int main() {
   ::DestroyWindow(templateComposer);
 
   // Exercise the real Composer status with the same text used for dispatch.
+  AttachmentEditorFixture attachmentFixture;
+  const HINSTANCE module = ::GetModuleHandleW(nullptr);
+  WNDCLASSW editorClass{};
+  editorClass.hInstance = module;
+  editorClass.lpfnWndProc = attachmentEditorProc;
+  editorClass.lpszClassName = L"NppAiTestAttachmentEditor";
+  expect(::RegisterClassW(&editorClass) != 0, "Register attachment editor fixture");
+  const HWND attachmentEditor = ::CreateWindowExW(
+      0, editorClass.lpszClassName, L"", WS_POPUP, 0, 0, 1, 1,
+      nullptr, nullptr, module, &attachmentFixture);
+  expect(attachmentEditor != nullptr, "Create attachment editor fixture");
+  std::wstring capturedDocument;
+  expect(captureDocumentAttachment(attachmentEditor, capturedDocument) ==
+             DocumentAttachmentStatus::Empty,
+         "Empty document must not create an attachment");
+  attachmentFixture.bytes.assign(kMaxAttachedDocumentBytes + 1, 'x');
+  expect(captureDocumentAttachment(attachmentEditor, capturedDocument) ==
+             DocumentAttachmentStatus::TooLarge,
+         "Oversize document must be rejected before reading the buffer");
+  attachmentFixture.bytes = "\xc3\x28";
+  expect(captureDocumentAttachment(attachmentEditor, capturedDocument) ==
+             DocumentAttachmentStatus::Unreadable,
+         "Invalid UTF-8 must not be silently altered");
+  attachmentFixture.bytes = std::string("abc\0def", 7);
+  expect(captureDocumentAttachment(attachmentEditor, capturedDocument) ==
+             DocumentAttachmentStatus::Unreadable,
+         "Embedded NUL must not create an attachment");
+  attachmentFixture.bytes = "source_marker = \xe6\xb8\xac\xe8\xa9\xa6;\r\n";
+  expect(captureDocumentAttachment(attachmentEditor, capturedDocument) ==
+                 DocumentAttachmentStatus::Ready &&
+             capturedDocument == L"source_marker = \u6e2c\u8a66;\r\n",
+         "Read the entire current buffer, including Unicode and line endings");
+  ::DestroyWindow(attachmentEditor);
+
   PromptDraftState estimateDraft;
+  estimateDraft.attachesActiveDocument = true;
   estimateDraft.userPrompt = L"Explain this code:";
   estimateDraft.finalPrompt = estimateDraft.userPrompt;
-  estimateDraft.sourceContext = L"int source_marker = 17;";
+  estimateDraft.sourceContext = normalizePromptLineEndings(capturedDocument);
   const HWND estimateComposer = ::CreateDialogParamW(
       ::GetModuleHandleW(nullptr),
       MAKEINTRESOURCEW(IDD_AIASSISTANT_PROMPT_COMPOSER),
@@ -551,6 +615,26 @@ int main() {
          "The outgoing structured prompt included in the estimate contains system policy");
   expect(estimateDraft.assembledPrompt.find(L"source_marker") != std::wstring::npos,
          "Selected source must be included in the outgoing estimate fixture");
+  expect(estimateDraft.assembledPrompt.find(L"source_marker") != std::wstring::npos &&
+             !getControlText(::GetDlgItem(estimateComposer,
+                               IDC_COMPOSER_ATTACHED_DOCUMENT_STATIC)).empty(),
+         "Preview must disclose the active document included in the outgoing input");
+  const auto withDocument = buildPromptAssemblyResult(
+      estimateDraft.config, estimateDraft.assemblyContext, estimateDraft.finalPrompt,
+      false, estimateDraft.sourceContext);
+  const auto withoutDocument = buildPromptAssemblyResult(
+      estimateDraft.config, estimateDraft.assemblyContext, estimateDraft.finalPrompt);
+  const bool attachedAsData = std::any_of(
+      withDocument.sections.begin(), withDocument.sections.end(),
+      [](const PromptSection &section) {
+        return section.id == PromptSectionId::SourceContext &&
+               section.trust == PromptSourceTrust::UntrustedData &&
+               section.content.find(L"source_marker") != std::wstring::npos;
+      });
+  expect(attachedAsData &&
+             withoutDocument.fullPrompt.find(L"source_marker") == std::wstring::npos &&
+             originalTokens > estimateTokensForText(withoutDocument.fullPrompt),
+         "Attachment must remain source data, count toward tokens, and be absent when off");
   const HWND taskEditor = ::GetDlgItem(estimateComposer, IDC_COMPOSER_FINAL_PROMPT_EDIT);
   const std::wstring editedTask = L"Explain this code: " + std::wstring(280, L'x');
   ::SetWindowTextW(taskEditor, editedTask.c_str());

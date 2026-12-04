@@ -30,6 +30,7 @@ int main(int argc, char **argv) {
     m.margin = scale(m.margin); m.gap = scale(m.gap); m.row = scale(m.row); m.text = scale(m.text);
     m.preview = scale(m.preview); m.newConversation = scale(m.newConversation); m.branch = scale(m.branch);
     m.insertReply = scale(m.insertReply); m.send = scale(m.send); m.font = scale(m.font); m.settings = scale(m.settings);
+    m.attachDocument = scale(m.attachDocument);
     for (int width : {0, 1, 48, 180, 240, 320, 480, 640, 1000}) {
       for (int height : {0, 1, 48, 160, 320, 600, 900}) {
         for (int preferred : {-100, 0, 88, 10000}) {
@@ -84,6 +85,18 @@ int main(int argc, char **argv) {
          defaultDock[Input].visible() && defaultDock[Send].visible(),
          "default dock width must keep primary workbench controls visible at 150% DPI");
   expect(wide[Preview].y == wide[Send].y, "wide panels place preview beside send");
+  expect(wide[AttachDocument].visible() &&
+             wide[AttachDocument].y == wide[Preview].y &&
+             wide[AttachDocument].x > wide[Preview].x,
+         "wide panels place attach document beside preview");
+  const auto medium = compute(320, 800, Metrics{});
+  expect(medium[AttachDocument].y == medium[Preview].y &&
+             medium[AttachDocument].y < medium[Send].y,
+         "medium panels keep the two checkboxes together above Send");
+  expect(shortPanel[AttachDocument].visible() &&
+             shortPanel[Preview].y < shortPanel[AttachDocument].y &&
+             shortPanel[AttachDocument].y < shortPanel[Send].y,
+         "narrow panels stack checkboxes and Send without overlap");
   expect(narrow[Profile].visible() && narrow[Output].visible(),
          "profile and output selectors remain accessible");
   expect(narrow[Destination].visible() && narrow[Reply].visible() && narrow[InsertReply].visible(),

@@ -59,6 +59,7 @@
    - **Prompt Options**：設定預設 **Preset**、**回覆語言**、**回覆詳盡度**、**輸出格式**（`Text`、`Markdown`、`JSON`、`Structured JSON` 及 `Generic Structured Result`／`Document Review` schema、嚴格模式、本機驗證）與開啟 **Reference notes...**。
 4. **Right-click Edit**：設定最多三組自訂右鍵樣板（選單名稱、啟用開關、提示詞與是否取代選取文字）。
 
+工作台另提供選擇性的 **Attach active document（附帶開啟文件）** 勾選框，位於送出前預覽控制旁。啟用後，下一次請求會將目前作用中編輯器的完整文字緩衝區（包含尚未儲存的修改）作為未受信任的 **Source Context** 附加。外掛只讀取目前作用中的文字緩衝區，不會從磁碟另行開啟檔案，也不會附加其他分頁。文件大小上限為 **256 KiB**，且必須能以文字方式讀取。Composer 預覽會標示目前文件已附加，token 預估也會計入文件內容。若只希望送出任務指令與已選取的上下文，請保持未勾選。
 工作台 **Menu ▾** 與 Plugins 選單提供「**編輯提示詞...**」與「**編輯右鍵樣板...**」捷徑，可直接跳至對應設定分頁；工作台選單另提供 **Connection Log（連線終端監看）**。原本四個獨立選取命令不再列於上述選單，對應的任務預設與修飾鍵右鍵選單仍完整保留。
 
 模型生成參數預設為 **Auto (model default)**，代表不額外傳送採樣或推理參數。已辨識的 OpenAI 推理模型提供 **Low／Medium／High** 推理強度；已辨識的 OpenAI 非推理模型、Gemini 和 Chat Completions 模式的相容服務提供 **Temperature／Top-P**；不支援的選項會自動停用，實際接受程度仍取決於目標模型與端點。

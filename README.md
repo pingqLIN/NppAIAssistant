@@ -89,6 +89,7 @@ The docked panel keeps provider controls, model parameters, conversation history
 - **Service, preset & format:** Select the active provider, dynamically loaded model, task preset, and **Reply format** (`Text`, `Markdown`, `JSON`, `Structured JSON`). Switch **View** between **Markdown / JSON** formatting and raw text without re-sending a request.
 - **Provider-aware generation controls:** **Reasoning**, **Temperature**, and **Top-P** default to **Auto (model default)** so no extra tuning parameters are sent unless chosen. OpenAI reasoning models unlock **Low / Medium / High** reasoning; supported non-reasoning models unlock **Temperature** and **Top-P**; unsupported controls disable automatically.
 - **Local branches & display scale:** Use **New** and **Branch** to keep up to **8 in-memory conversations** per session (requests remain strictly single-turn), and **A− / A+** to scale text between **80% and 150%**.
+- **Optional active-document context:** Enable **Attach active document** beside the preview control to include the current unsaved editor buffer (up to 256 KiB) as untrusted source context; the Composer preview discloses the attachment before sending.
 - **Controlled output & preview:** Watch live phases on the status strip (`Ready`, connecting, waiting, validating), drag the composer splitter, pick a specific reply with **Insert reply**, choose **Output to**, and keep **Preview: On** to inspect the assembled prompt and estimated input tokens before sending.
 
 </td>

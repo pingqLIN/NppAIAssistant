@@ -8,6 +8,8 @@ on:
       - 'scripts/verify-release-readiness.ps1'
       - 'scripts/validate-npp-plugin-entry.ps1'
       - 'scripts/smoke-package-install.ps1'
+      - 'scripts/Test-ReleaseSource.ps1'
+      - 'tests/PackageSmokeTests.ps1'
       - 'plugin-admin-metadata.json'
       - 'src/NppAIAssistantVersion.h'
   workflow_dispatch:

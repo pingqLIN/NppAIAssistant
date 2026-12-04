@@ -94,7 +94,7 @@ try {
     $entryNames = @($zip.Entries | ForEach-Object { $_.FullName -replace '\\', '/' })
     Assert-Check "Package has root DLL" ($entryNames -contains "NppAIAssistant.dll") "NppAIAssistant.dll must be at zip root."
     Assert-Check "Package has no PDB files" (-not ($entryNames | Where-Object { $_.EndsWith(".pdb", [System.StringComparison]::OrdinalIgnoreCase) })) "PDB files must not be included in release zips."
-    foreach ($docName in @("README.md", "USAGE.md", "LICENSE")) {
+    foreach ($docName in @("README.md", "README_zh-TW.md", "LICENSE")) {
         Assert-Check "Package doc $docName is present" ($entryNames -contains "doc/NppAIAssistant/$docName") "Missing doc/NppAIAssistant/$docName."
     }
 }

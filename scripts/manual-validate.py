@@ -119,7 +119,7 @@ def main(argv=None):
             for config in ["Debug", "Release"]:
                 folder = output / target / config
                 folder.mkdir(parents=True)
-                run([msbuild, str(repo / "NppAIAssistant.vcxproj"), "/t:Rebuild", "/m",
+                run([msbuild, str(repo / "NppAIAssistant.vcxproj"), "/t:Rebuild", "/m", "/p:PlatformToolset=v143", "/p:VcpkgEnabled=false",
                      f"/p:Platform={target}", f"/p:Configuration={config}",
                      f"/p:OutDir={folder}{os.sep}", f"/p:IntDir={folder / 'obj'}{os.sep}"],
                     repo, folder / "build.log")

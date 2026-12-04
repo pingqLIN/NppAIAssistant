@@ -17,7 +17,6 @@ if ([string]::IsNullOrWhiteSpace($ZipPath)) {
     $manifest = Get-Content $manifestCandidates[0].FullName -Raw | ConvertFrom-Json
     $ZipPath = $manifest.zipPath
 } else {
-    $manifestPath = [System.IO.Path]::ChangeExtension($ZipPath, ".plugin-admin.json")
     $manifest = $null
 }
 
@@ -86,6 +85,11 @@ if (-not (Test-Path $rootDllPath)) {
     throw "Package root DLL is missing: $rootDllPath"
 }
 
+$dllHash = (Get-FileHash -LiteralPath $rootDllPath -Algorithm SHA256).Hash
+if ($dllHash -ne $manifest.dllSha256) {
+    throw "Package DLL SHA-256 mismatch. Manifest=$($manifest.dllSha256) Computed=$dllHash"
+}
+
 $pdbFiles = Get-ChildItem -Path $extractRoot -Filter "*.pdb" -Recurse -ErrorAction SilentlyContinue
 if ($pdbFiles) {
     $pdbList = ($pdbFiles | ForEach-Object { $_.FullName }) -join [Environment]::NewLine
@@ -107,6 +111,7 @@ Copy-Item $rootDllPath (Join-Path $pluginInstallRoot "$($manifest.folderName).dl
 [pscustomobject]@{
     ZipPath = $zipItem.FullName
     Sha256 = $computedHash
+    DllSha256 = $dllHash
     PluginsAdminReady = [bool]$manifest.pluginsAdminReady
     PluginsAdminReadiness = $manifest.pluginsAdminReadiness
     ExtractRoot = $extractRoot

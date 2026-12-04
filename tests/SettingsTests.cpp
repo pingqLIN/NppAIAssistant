@@ -975,6 +975,56 @@ int main() {
              "The settings control's actual font must cover Traditional Chinese");
   }
   g_uiLanguage = originalUiLanguage;
+  const auto checkModelEndpoint = [&](LLMProvider provider, int urlId,
+                                      int comboId, const wchar_t *endpoint) {
+    HWND url = ::GetDlgItem(settings, urlId);
+    HWND combo = ::GetDlgItem(settings, comboId);
+    ::SetWindowTextW(url, endpoint);
+    dialogState->pendingDiscoveryProvider = provider;
+    ModelDiscoveryResult result;
+    result.provider = provider;
+    result.endpointSnapshot = endpoint;
+    result.response.success = true;
+    result.response.models = {L"first-model", L"chosen-model"};
+    completeSettingsModelDiscovery(settings, *dialogState, result);
+    selectCombo(comboId, 1);
+
+    result.response.models = {L"another-model", L"chosen-model"};
+    completeSettingsModelDiscovery(settings, *dialogState, result);
+    std::wstring selected;
+    expect(::IsWindowEnabled(combo) &&
+               getSelectedComboText(combo, selected) && selected == L"chosen-model",
+           "Rediscovery must retain an explicit selection still present");
+
+    AIAssistantConfig applied = uiDraft;
+    if (provider == LLMProvider::LMStudio) {
+      applied.lmStudioBaseUrl = endpoint;
+      applied.lmStudioDefaultModel = selected;
+    } else {
+      auto profile = compatibleProfile(applied, provider);
+      profile.baseUrl = endpoint;
+      profile.defaultModel = selected;
+    }
+    dialogState->snapshotProviderDefaults(applied);
+    ::SetWindowTextW(url, L"http://127.0.0.1:9876/v1");
+    expect(!::IsWindowEnabled(combo) &&
+               ::SendMessageW(combo, CB_GETCOUNT, 0, 0) == 1,
+           "Editing the endpoint must immediately invalidate old model choices");
+    completeSettingsModelDiscovery(settings, *dialogState, result);
+    expect(!::IsWindowEnabled(combo),
+           "A late result for the old endpoint must not repopulate the combo");
+    ::SetWindowTextW(url, endpoint);
+    expect(!::IsWindowEnabled(combo) &&
+               getSelectedComboText(combo, selected) && selected == L"chosen-model",
+           "Returning to the applied endpoint must restore its saved model");
+    ::SetWindowTextW(url, L"");
+  };
+  checkModelEndpoint(LLMProvider::OpenAICompatible, IDC_COMPATIBLE_BASE_URL_EDIT,
+                     IDC_COMPATIBLE_DEFAULT_MODEL_COMBO, L"https://first.example/v1");
+  checkModelEndpoint(LLMProvider::OpenAICompatible2, IDC_COMPATIBLE2_BASE_URL_EDIT,
+                     IDC_COMPATIBLE2_DEFAULT_MODEL_COMBO, L"https://second.example/v1");
+  checkModelEndpoint(LLMProvider::LMStudio, IDC_LMSTUDIO_BASE_URL_EDIT,
+                     IDC_LMSTUDIO_DEFAULT_MODEL_COMBO, L"http://127.0.0.1:1234/v1");
   ::DestroyWindow(settings);
 
   // Persist the second compatible profile only after the legacy migration

@@ -662,6 +662,15 @@ struct SettingsDialogState {
   std::wstring compatibleExplicitSelectionEndpoint;
   std::wstring compatible2ExplicitSelectionEndpoint;
   std::wstring lmStudioExplicitSelectionEndpoint;
+
+  void snapshotProviderDefaults(const AIAssistantConfig &applied) {
+    originalCompatibleBaseUrl = applied.compatibleBaseUrl;
+    originalCompatible2BaseUrl = applied.compatible2BaseUrl;
+    originalLmStudioBaseUrl = applied.lmStudioBaseUrl;
+    originalCompatibleDefaultModel = applied.compatibleDefaultModel;
+    originalCompatible2DefaultModel = applied.compatible2DefaultModel;
+    originalLmStudioDefaultModel = applied.lmStudioDefaultModel;
+  }
 };
 
 // The standalone dialog is retained as a compatibility wrapper. It edits the
@@ -8273,6 +8282,49 @@ bool captureIntegratedProviderControls(HWND hwnd, SettingsDialogState &state,
   return true;
 }
 
+void syncSettingsModelEndpoint(HWND hwnd, SettingsDialogState &state,
+                               LLMProvider provider) {
+  const bool lmStudio = provider == LLMProvider::LMStudio;
+  const bool second = provider == LLMProvider::OpenAICompatible2;
+  const int urlId = lmStudio ? IDC_LMSTUDIO_BASE_URL_EDIT
+                   : second ? IDC_COMPATIBLE2_BASE_URL_EDIT
+                            : IDC_COMPATIBLE_BASE_URL_EDIT;
+  const int comboId = lmStudio ? IDC_LMSTUDIO_DEFAULT_MODEL_COMBO
+                     : second ? IDC_COMPATIBLE2_DEFAULT_MODEL_COMBO
+                              : IDC_COMPATIBLE_DEFAULT_MODEL_COMBO;
+  const int statusId = lmStudio ? IDC_LMSTUDIO_STATUS_STATIC
+                     : second ? IDC_COMPATIBLE2_DISCOVERY_STATUS
+                              : IDC_COMPATIBLE_DISCOVERY_STATUS;
+  auto &successfulEndpoint = lmStudio ? state.successfulLmStudioEndpoint
+      : second ? state.successfulCompatible2Endpoint
+               : state.successfulCompatibleEndpoint;
+  std::wstring endpoint;
+  const bool valid = normalizeCompatibleBaseUrl(
+      getControlText(::GetDlgItem(hwnd, urlId)), lmStudio, endpoint);
+  if (valid && endpoint == successfulEndpoint) return;
+
+  const auto &originalEndpoint = lmStudio ? state.originalLmStudioBaseUrl
+      : second ? state.originalCompatible2BaseUrl : state.originalCompatibleBaseUrl;
+  const auto &originalModel = lmStudio ? state.originalLmStudioDefaultModel
+      : second ? state.originalCompatible2DefaultModel : state.originalCompatibleDefaultModel;
+  const std::wstring model = valid && endpoint == originalEndpoint
+      ? originalModel : L"";
+  initializeSavedDefaultModelCombo(::GetDlgItem(hwnd, comboId), model);
+  successfulEndpoint.clear();
+  if (lmStudio) {
+    state.lmStudioExplicitSelectionEndpoint.clear();
+    state.config->lmStudioDefaultModel = model;
+  } else {
+    if (second) state.compatible2ExplicitSelectionEndpoint.clear();
+    else state.compatibleExplicitSelectionEndpoint.clear();
+    compatibleProfile(*state.config, provider).defaultModel = model;
+  }
+  ::SetWindowTextW(::GetDlgItem(hwnd, statusId),
+                   valid ? tr(TextId::CompatibleStatusIdle)
+                         : lmStudio ? tr(TextId::CompatibleInvalidLmStudioUrl)
+                                    : tr(TextId::CompatibleInvalidBaseUrl));
+}
+
 bool beginSettingsModelDiscovery(HWND hwnd, SettingsDialogState &state,
                                  LLMProvider provider, bool confirmTrust) {
   if (state.discoveryInFlight) return false;
@@ -8287,46 +8339,11 @@ bool beginSettingsModelDiscovery(HWND hwnd, SettingsDialogState &state,
   const int statusId = lmStudio ? IDC_LMSTUDIO_STATUS_STATIC
                    : second ? IDC_COMPATIBLE2_DISCOVERY_STATUS
                             : IDC_COMPATIBLE_DISCOVERY_STATUS;
-  const int comboId = lmStudio ? IDC_LMSTUDIO_DEFAULT_MODEL_COMBO
-                     : second ? IDC_COMPATIBLE2_DEFAULT_MODEL_COMBO
-                              : IDC_COMPATIBLE_DEFAULT_MODEL_COMBO;
-  const auto resetModelListForEndpoint = [&](const std::wstring &savedModel) {
-    initializeSavedDefaultModelCombo(::GetDlgItem(hwnd, comboId), savedModel);
-    if (lmStudio) {
-      state.successfulLmStudioEndpoint.clear();
-      state.lmStudioExplicitSelectionEndpoint.clear();
-    } else if (second) {
-      state.successfulCompatible2Endpoint.clear();
-      state.compatible2ExplicitSelectionEndpoint.clear();
-    } else {
-      state.successfulCompatibleEndpoint.clear();
-      state.compatibleExplicitSelectionEndpoint.clear();
-    }
-  };
+  syncSettingsModelEndpoint(hwnd, state, provider);
   std::wstring baseUrl;
   if (!normalizeCompatibleBaseUrl(
           getControlText(::GetDlgItem(hwnd, urlId)), lmStudio, baseUrl)) {
-    resetModelListForEndpoint(L"");
-    ::SetWindowTextW(::GetDlgItem(hwnd, statusId),
-                     lmStudio ? tr(TextId::CompatibleInvalidLmStudioUrl)
-                              : tr(TextId::CompatibleInvalidBaseUrl));
     return false;
-  }
-  const std::wstring &successfulEndpoint = lmStudio
-      ? state.successfulLmStudioEndpoint
-      : second ? state.successfulCompatible2Endpoint
-               : state.successfulCompatibleEndpoint;
-  if (baseUrl != successfulEndpoint) {
-    const std::wstring &originalEndpoint = lmStudio
-        ? state.originalLmStudioBaseUrl
-        : second ? state.originalCompatible2BaseUrl
-                 : state.originalCompatibleBaseUrl;
-    const std::wstring &originalModel = lmStudio
-        ? state.originalLmStudioDefaultModel
-        : second ? state.originalCompatible2DefaultModel
-                 : state.originalCompatibleDefaultModel;
-    resetModelListForEndpoint(baseUrl == originalEndpoint
-                                  ? originalModel : L"");
   }
   if (confirmTrust && !lmStudio && !isHttpLoopback(baseUrl) &&
       ::MessageBoxW(hwnd, tr(TextId::CompatibleTrustWarning),
@@ -8366,32 +8383,14 @@ void completeSettingsModelDiscovery(HWND hwnd, SettingsDialogState &state,
   const int statusId = lmStudio ? IDC_LMSTUDIO_STATUS_STATIC
                      : second ? IDC_COMPATIBLE2_DISCOVERY_STATUS
                               : IDC_COMPATIBLE_DISCOVERY_STATUS;
+  if (state.pendingDiscoveryProvider != result.provider) return;
   state.discoveryInFlight = false;
   setSettingsDiscoveryControlsEnabled(hwnd, result.provider, true);
   std::wstring currentEndpoint;
-  const std::wstring &lastSuccessfulEndpoint = lmStudio
-      ? state.successfulLmStudioEndpoint
-      : second ? state.successfulCompatible2Endpoint
-               : state.successfulCompatibleEndpoint;
-  if (state.pendingDiscoveryProvider != result.provider ||
-      !normalizeCompatibleBaseUrl(getControlText(::GetDlgItem(hwnd, urlId)),
+  if (!normalizeCompatibleBaseUrl(getControlText(::GetDlgItem(hwnd, urlId)),
                                   lmStudio, currentEndpoint) ||
       currentEndpoint != result.endpointSnapshot) {
-    if (currentEndpoint != lastSuccessfulEndpoint) {
-      initializeSavedDefaultModelCombo(::GetDlgItem(hwnd, comboId), L"");
-      if (lmStudio) {
-        state.successfulLmStudioEndpoint.clear();
-        state.lmStudioExplicitSelectionEndpoint.clear();
-      } else if (second) {
-        state.successfulCompatible2Endpoint.clear();
-        state.compatible2ExplicitSelectionEndpoint.clear();
-      } else {
-        state.successfulCompatibleEndpoint.clear();
-        state.compatibleExplicitSelectionEndpoint.clear();
-      }
-    }
-    ::SetWindowTextW(::GetDlgItem(hwnd, statusId),
-                     tr(TextId::CompatibleStatusUnavailable));
+    syncSettingsModelEndpoint(hwnd, state, result.provider);
     return;
   }
   if (!result.response.success || result.response.models.empty()) {
@@ -8412,37 +8411,29 @@ void completeSettingsModelDiscovery(HWND hwnd, SettingsDialogState &state,
       ? state.originalLmStudioDefaultModel
       : second ? state.originalCompatible2DefaultModel
                : state.originalCompatibleDefaultModel;
-  const std::wstring &explicitEndpoint = lmStudio
-      ? state.lmStudioExplicitSelectionEndpoint
+  auto &explicitEndpoint = lmStudio ? state.lmStudioExplicitSelectionEndpoint
       : second ? state.compatible2ExplicitSelectionEndpoint
                : state.compatibleExplicitSelectionEndpoint;
-  const auto profile = lmStudio
-      ? CompatibleProfileConstRef{state.config->compatibleDisplayName,
-                                  state.config->compatibleBaseUrl,
-                                  state.config->compatibleApiKey,
-                                  state.config->compatibleDefaultModel,
-                                  state.config->compatibleApiMode}
-      : compatibleProfile(
-            static_cast<const AIAssistantConfig &>(*state.config),
-            result.provider);
-  const std::wstring &draftDefault =
-      lmStudio ? state.config->lmStudioDefaultModel : profile.defaultModel;
-  const std::wstring saved =
-      currentEndpoint == originalEndpoint
-          ? originalDefault
-          : (explicitEndpoint == currentEndpoint ? draftDefault : L"");
-  if (lmStudio)
-    state.lmStudioExplicitSelectionEndpoint.clear();
-  else if (second)
-    state.compatible2ExplicitSelectionEndpoint.clear();
-  else
-    state.compatibleExplicitSelectionEndpoint.clear();
-  if (!populateSettingsDefaultModelCombo(::GetDlgItem(hwnd, comboId),
-                                         result.response.models, saved)) {
+  HWND combo = ::GetDlgItem(hwnd, comboId);
+  std::wstring explicitModel;
+  if (explicitEndpoint == currentEndpoint)
+    getSelectedComboText(combo, explicitModel);
+  const auto &models = result.response.models;
+  const bool keepExplicit = !explicitModel.empty() &&
+      std::find(models.begin(), models.end(), explicitModel) != models.end();
+  const std::wstring saved = keepExplicit ? explicitModel
+      : currentEndpoint == originalEndpoint ? originalDefault : L"";
+  if (!populateSettingsDefaultModelCombo(combo, models, saved)) {
+    auto &successfulEndpoint = lmStudio ? state.successfulLmStudioEndpoint
+        : second ? state.successfulCompatible2Endpoint
+                 : state.successfulCompatibleEndpoint;
+    successfulEndpoint.clear();
+    syncSettingsModelEndpoint(hwnd, state, result.provider);
     ::SetWindowTextW(::GetDlgItem(hwnd, statusId),
                      tr(TextId::CompatibleStatusUnavailable));
     return;
   }
+  if (!keepExplicit) explicitEndpoint.clear();
   if (lmStudio)
     state.successfulLmStudioEndpoint = currentEndpoint;
   else if (second)
@@ -8484,12 +8475,7 @@ INT_PTR CALLBACK SettingsDlgProc(HWND hwnd, UINT message, WPARAM wParam,
     applyConfigProviderSnapshotToPromptContext(*incoming,
                                                state->promptEditor.context);
     rebuildPromptSectionEditorPreview(state->promptEditor, *incoming);
-    state->originalCompatibleBaseUrl = incoming->compatibleBaseUrl;
-    state->originalCompatible2BaseUrl = incoming->compatible2BaseUrl;
-    state->originalLmStudioBaseUrl = incoming->lmStudioBaseUrl;
-    state->originalCompatibleDefaultModel = incoming->compatibleDefaultModel;
-    state->originalCompatible2DefaultModel = incoming->compatible2DefaultModel;
-    state->originalLmStudioDefaultModel = incoming->lmStudioDefaultModel;
+    state->snapshotProviderDefaults(*incoming);
     ::SetWindowLongPtrW(hwnd, DWLP_USER, reinterpret_cast<LONG_PTR>(state));
 
     ::SetWindowTextW(::GetDlgItem(hwnd, IDC_OPENAI_KEY_EDIT),
@@ -8704,6 +8690,19 @@ INT_PTR CALLBACK SettingsDlgProc(HWND hwnd, UINT message, WPARAM wParam,
     if (state && !state->initializing) {
       const int commandId = LOWORD(wParam);
       const int notification = HIWORD(wParam);
+      if (notification == EN_CHANGE) {
+        switch (commandId) {
+        case IDC_COMPATIBLE_BASE_URL_EDIT:
+          syncSettingsModelEndpoint(hwnd, *state, LLMProvider::OpenAICompatible);
+          break;
+        case IDC_COMPATIBLE2_BASE_URL_EDIT:
+          syncSettingsModelEndpoint(hwnd, *state, LLMProvider::OpenAICompatible2);
+          break;
+        case IDC_LMSTUDIO_BASE_URL_EDIT:
+          syncSettingsModelEndpoint(hwnd, *state, LLMProvider::LMStudio);
+          break;
+        }
+      }
       const bool templateEditorChange =
           ((commandId == IDC_CONTEXT_TEMPLATE_NAME_EDIT ||
             commandId == IDC_CONTEXT_TEMPLATE_PROMPT_EDIT) &&
@@ -9380,6 +9379,7 @@ INT_PTR CALLBACK SettingsDlgProc(HWND hwnd, UINT message, WPARAM wParam,
       if (previousUiLanguage != g_uiLanguage)
         refreshSettingsUiFont(hwnd, *state);
       state->transaction.markApplied(*config);
+      state->snapshotProviderDefaults(*config);
       state->contextTemplateTouched.fill(false);
       populateContextTemplateSelector(hwnd, *state);
       syncContextTemplateEditor(hwnd, *state);

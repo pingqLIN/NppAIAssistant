@@ -26,4 +26,12 @@ try {
         Select-Object -First 1
     if (-not $dumpbin) { throw 'dumpbin not found.' }
     & "$PSScriptRoot/Test-NppPluginBinary.ps1" -DllPath $dll -DumpbinPath $dumpbin -Platform x64
+    $packageSmokeDir = Join-Path ([System.IO.Path]::GetTempPath()) ("NppAIAssistant-package-smoke-" + [guid]::NewGuid().ToString('N'))
+    try {
+        & "$PSScriptRoot/../tests/PackageSmokeTests.ps1" -DllPath $dll -OutDir $packageSmokeDir
+    } finally {
+        if (Test-Path -LiteralPath $packageSmokeDir) {
+            Remove-Item -LiteralPath $packageSmokeDir -Recurse -Force
+        }
+    }
 } finally { Pop-Location }

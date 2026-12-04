@@ -1,0 +1,46 @@
+NPP-PROMPT-GROUP/2
+id=engineering-workflow
+name=Engineering Workflow Templates
+mode=task_template
+
+[item]
+kind=task
+name=PR Risk & Bug Review
+order=1
+enabled=true
+---
+Review the selected code or diff in {{LANGUAGE}}.
+Focus strictly on:
+1. Functional bugs, race conditions, null/boundary issues, and security risks.
+2. Evidence from the visible snippet only (do not assume unseen files).
+3. The smallest safe fix for each confirmed issue.
+
+Additional user focus:
+{{TASK_INSTRUCTION}}
+[/item]
+
+[item]
+kind=task
+name=Minimal Replacement Code
+order=2
+enabled=true
+---
+Apply the requested change to the selected code and return ONLY the final replacement code without Markdown fences or commentary.
+Preserve existing naming, formatting, and public interfaces unless the task explicitly asks to change them.
+
+Requested change:
+{{TASK_INSTRUCTION}}
+[/item]
+
+[item]
+kind=task
+name=Concise Technical Summary
+order=3
+enabled=true
+---
+Summarize the selected text or code in {{LANGUAGE}} as 3-5 concise, actionable bullet points.
+Highlight key behavior, assumptions, and open risks without repeating boilerplate.
+
+Extra guidance:
+{{TASK_INSTRUCTION}}
+[/item]

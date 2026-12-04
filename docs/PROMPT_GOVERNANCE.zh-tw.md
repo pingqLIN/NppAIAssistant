@@ -24,6 +24,28 @@
 不可用的動作、保留來源資料邊界、遵循 runtime 的輸出合約，並對 editor
 transformation 優先採取最小正確修改。
 
+## 透明分層提示詞工作流程（v0.3.0.0）
+
+NppAIAssistant 以三大可驗證的操作保證建構提示詞管理流程：
+
+### 1. 送出前看得見、算得出
+
+- **Effective Prompt (Read-only)**：在 **設定 → Prompt & Behavior** 將上方 **View** 切換為 **Effective Prompt (Read-only)**，即可檢視目前草稿組裝後的完整唯讀提示詞，以及本機端估算的各區塊與總計輸入 token 數量（屬本機啟發式預估，非服務商精確計費數字）。
+- **送出前預覽（`Preview: On`）**：工作台維持勾選 **Preview: On** 時，送出前會開啟 **Compose AI Prompt** 視窗，確認最終任務內容、執行期摘要與預估輸入 token 後才送出，按取消則不會產生任何網路連線。
+
+### 2. 改得動、但不容易改壞
+
+- **分區鎖定（`Lock section`）**：內建的 **Prompt Policy**（`Mandatory System`）、**Identity**、**Rules**、**Assignment**、**Scenario Modules** 與 **Output Contract** 預設皆為鎖定狀態以防誤改。取消勾選 **Lock section** 後即可修改、插入動態變數（`{{PROVIDER}}`、`{{MODEL}}`、`{{LANGUAGE}}`、`{{TIMESTAMP}}`），或以 **Reset to default** 單獨還原該區塊預設值。
+- **各方案獨立 Scenario Modules**：情境指令依各任務預設（`Custom`、`Code Fix`、`Refactor`、`Explain Code`、`Generate Tests`、`Write Docs`）分開儲存，而系統政策與 Output Contract 維持共用。
+- **舊版覆寫安全遷移（Legacy Full Prompt Override）**：透過 **View → Legacy Full Prompt Override** 的明確開關控制；停用時會自動保留可還原備份並切回模組化組裝。
+- **提示詞之外的 C++ 執行期護欄**：無論如何編輯提示詞區塊，服務能力檢查、原生 `json_schema` 結構化傳輸、本機封閉子集 schema 驗證、憑證遮罩與單步 Undo 寫入防護始終由 C++ 程式碼強制把關。
+
+### 3. 像管理程式碼一樣管理提示詞
+
+- **Prompt Groups（`.npprompt`）**：於 **設定 → Options & Workspace → Prompt Groups** 管理存放於設定檔旁 `PromptGroups\` 目錄的 UTF-8 `.npprompt` 檔案（支援 **Open File**、**New Blank**、**Reload**）。由於是純文字檔，可直接用 Notepad++ 開啟編輯並納入團隊 Git 版本控管。
+- **Import Documents**：於 **Options & Workspace → Import Documents** 指定本機資料夾並點擊 **Scan**，可掃描 `.md`、`.markdown`、`.txt` 與 `.prompt` 文件（支援選用 YAML front matter 標記 `title:` 與 `npprompt-kind:`）；匯入文件於組裝時一律包裹為 `<external_document trust="untrusted">`。
+- **右鍵自訂樣板與內建工具樣板**：搭配 **設定 → Right-click Edit** 最多 3 組右鍵樣板（內建 `Review Selection`、`Rewrite Clearly`、`Summarize`，可勾選**取代選取文字**）。可直接套用的工具樣板已隨專案收錄於 [`templates/prompts/`](../templates/prompts/)。
+
 ## 提示詞區塊鎖定
 
 內建的 Prompt Policy、Identity、Rules、Assignment、Scenario Modules 與

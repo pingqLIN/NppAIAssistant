@@ -1,23 +1,23 @@
 # Plugins Admin Submission Guide
 
 This document describes the project-specific Notepad++ Plugins Admin update flow.
-The authoritative release gates are in `docs/RELEASE_WORKFLOW.md`; the active
-version state is tracked in `docs/releases/v0.2.0.0-release-plan.md`.
+The authoritative release gates are in `docs/RELEASE_WORKFLOW.md`; release notes
+for this version are tracked in `docs/releases/v0.3.0.0.md`.
 
 Rules last re-checked against the official Notepad++ documentation, schema and
-validator on 2026-08-23.
+validator on 2026-12-05.
 
 ## Current Project Status
 
 `NppAIAssistant` already exists in the official x64 Plugins Admin list at
-version `0.1.0.0`. The next submission must therefore **update the existing x64
+version `0.2.0.6`. The next submission must therefore **update the existing x64
 entry**. It must not add a duplicate entry.
 
 Target candidate for the current release plan:
 
-- DLL version: `0.2.0.0`
-- Git tag: `v0.2.0.0`
-- x64 release asset: `NppAIAssistant-0.2.0.0-x64.zip`
+- DLL version: `0.3.0.0`
+- Git tag: `v0.3.0.0`
+- x64 release asset: `NppAIAssistant-0.3.0.0-x64.zip`
 
 No official update PR should be opened until all release gates pass and the user
 explicitly approves submission.
@@ -93,13 +93,13 @@ Run the project checks available on the release branch, then create the package:
 .\scripts\package-npp-ai-plugin.ps1 `
   -Platform x64 `
   -Configuration Release `
-  -Version 0.2.0.0
+  -Version 0.3.0.0
 ```
 
 Expected file:
 
 ```text
-dist/NppAIAssistant-0.2.0.0-x64.zip
+dist/NppAIAssistant-0.3.0.0-x64.zip
 ```
 
 Before publication, run the package smoke and release-readiness checks available
@@ -108,13 +108,13 @@ on the integrated release branch.
 ## Publish and Re-verify
 
 After all pre-release gates pass, publish the reviewed commit under tag
-`v0.2.0.0` and upload the exact canonical ZIP.
+`v0.3.0.0` and upload the exact canonical ZIP.
 
 Then download the public asset:
 
 ```powershell
-$url = 'https://github.com/pingqLIN/NppAIAssistant/releases/download/v0.2.0.0/NppAIAssistant-0.2.0.0-x64.zip'
-$out = "$env:TEMP\NppAIAssistant-0.2.0.0-x64.release.zip"
+$url = 'https://github.com/pingqLIN/NppAIAssistant/releases/download/v0.3.0.0/NppAIAssistant-0.3.0.0-x64.zip'
+$out = "$env:TEMP\NppAIAssistant-0.3.0.0-x64.release.zip"
 Invoke-WebRequest -Uri $url -OutFile $out
 Get-FileHash $out -Algorithm SHA256
 ```
@@ -131,7 +131,7 @@ release the final entry should have this shape:
 {
   "folder-name": "NppAIAssistant",
   "display-name": "NppAIAssistant",
-  "version": "0.2.0.0",
+  "version": "0.3.0.0",
   "id": "<DOWNLOADED_RELEASE_ZIP_SHA256>",
   "repository": "<DIRECT_HTTPS_RELEASE_ZIP_URL>",
   "description": "Lightweight AI assistant plugin for Notepad++ with visible prompts and single-turn behavior.",
@@ -165,7 +165,7 @@ update behavior before submitting upstream.
 The upstream PR may be opened only when all of the following are true:
 
 - [ ] release source commit reviewed and frozen;
-- [ ] DLL binary version is `0.2.0.0`;
+- [ ] DLL binary version is `0.3.0.0`;
 - [ ] canonical ZIP package accepted;
 - [ ] GitHub Release asset is final and directly downloadable;
 - [ ] post-download SHA-256 equals canonical SHA-256;

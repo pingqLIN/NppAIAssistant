@@ -45,24 +45,25 @@ Default script assumptions:
 - API keys and OAuth tokens are stored in `%LocalAppData%\Notepad++\AIAssistant`.
 - Secret values are protected with Windows DPAPI.
 - Non-secret preferences are stored in `%AppData%\Notepad++\plugins\config\NppAIAssistant.ini`.
+- Set the `NPPAI_CONFIG_DIR` environment variable before launching Notepad++ to redirect non-secret settings to a process-scoped directory (useful for isolated or portable runs).
 - Older roaming secure blobs are migrated automatically on first launch of the updated build.
 
-## Workbench and AI Services (unreleased development branch)
+## Settings Workspace and Workbench (v0.3.0.0)
 
-The AI Services tab starts with default-provider preferences, followed by a
-selector for the service being configured. Only relevant connection details
-are shown. The two workbench menu shortcuts, Edit prompt and Edit context
-templates, navigate directly to their corresponding settings editors. The
-four former standalone selection commands are no longer on those menus;
-the corresponding task presets and right-click templates remain supported.
+Settings is organized into four top-level tabs with transactional **Apply / OK / Cancel** controls (**Apply** saves without closing; **Cancel** discards edits made since the last save):
 
-Generation parameter overrides start at Auto: no extra tuning field is added
-to requests. Identified OpenAI reasoning models offer Low/Medium/High reasoning;
-recognized OpenAI non-reasoning models, Gemini, and compatible Chat Completions
-models offer Temperature and Top-P. Unsupported options are disabled. Provider
-support still varies by actual model and endpoint. The Prompt and Behavior
-tab now starts with the assembled prompt preview, including active/disabled
-sections and an added/removed/changed summary when scenarios change.
+1. **AI Services:** Configure the default provider, UI language (`Follow Notepad++`, `en`, `TW-Zh`, `ja`, `es`), **Context-menu modifier** (`Ctrl`, `Shift`, `Alt`, `Ctrl+Shift`, or `Disabled`), and **Require Ctrl+Enter to send**. The provider pane displays only the relevant connection fields for the selected service across **OpenAI**, **Gemini**, **Claude**, **OpenRouter**, **LM Studio**, **OpenAI Compatible**, and **OpenAI Compatible 2** (both generic compatible profiles support custom display names, HTTPS or HTTP base URLs, and Chat Completions or Responses API modes). Stale model selections are invalidated automatically when switching or refreshing providers.
+2. **Prompt & Behavior:** Switch the top **View** selector between **Prompt Sections** (lock/unlock and edit individual sections, insert template variables, or reset defaults), **Effective Prompt (Read-only)** (inspect the assembled prompt with per-section and total local estimated input tokens), and **Legacy Full Prompt Override** (explicit opt-in toggle; disabling it preserves a recoverable backup).
+3. **Options & Workspace:**
+   - **Prompt Groups:** Select, open, create (**New Blank**), or **Reload** local Prompt Catalog template group files.
+   - **Import Documents:** Choose a local **Folder** (**Browse**, **Open**, **Scan**) to inventory external reference documents.
+   - **Workspace:** Choose **Current file directory** or a **Custom path** (**Browse**).
+   - **Prompt Options:** Set default **Preset**, **Response language**, **Response detail**, **Output format** (`Text`, `Markdown`, `JSON`, `Structured JSON` with `Generic Structured Result` / `Document Review`, **Strict schema**, **Validate response**), and open **Reference notes...**.
+4. **Right-click Edit:** Manage up to three custom right-click templates (name, enable toggle, prompt text, and optional **Replace selected text**).
+
+The workbench **Menu ▾** and Plugins menu include **Edit prompt...** and **Edit context templates...** shortcuts that jump directly to the relevant Settings tabs, as well as **Connection Log** (in the workbench menu) to inspect per-session transport stages and errors in memory without recording credentials, prompts, or document text. The four former standalone selection commands are no longer on those menus; task presets and the modifier-key right-click menu remain supported.
+
+Generation parameter overrides start at **Auto (model default)**: no extra tuning field is added to requests. Identified OpenAI reasoning models offer **Low / Medium / High** reasoning; recognized OpenAI non-reasoning models, Gemini, and compatible Chat Completions models offer **Temperature** and **Top-P**. Unsupported options are disabled. Provider support still varies by actual model and endpoint.
 
 ## Prompt Builder
 
@@ -189,16 +190,11 @@ That means:
 
 ## Context Menu Actions
 
-In the development source, select text and hold **Ctrl** while clicking the
-right mouse button to open the AI menu. Ordinary right-click, Shift+F10 and the
-keyboard Menu key retain Notepad++'s native menu, including when Ctrl is held.
-To disable the AI popup entirely, clear **Enable Ctrl + right-click AI menu for
-selected text** in Settings and click OK. The choice persists after restarting;
-Cancel leaves the saved choice unchanged. Plugin menu commands remain available.
+Select text and hold your configured **Context-menu modifier** (default **Ctrl**; configurable to **Ctrl**, **Shift**, **Alt**, **Ctrl+Shift**, or **Disabled** on the **AI Services** tab) while clicking the right mouse button to open the AI menu. Ordinary right-click, **Shift+F10**, and the keyboard **Menu** key always retain Notepad++'s native menu. To disable the AI popup entirely, set **Context-menu modifier** to **Disabled** and click **Apply** or **OK**. The choice persists after restarting; **Cancel** leaves the saved choice unchanged. Plugin menu commands remain available.
 
-The option defaults to enabled for new and existing configurations, but only the
-explicit Ctrl + mouse gesture activates it. This change is not in the published
-v0.1.0 download.
+## Connection Log
+
+Open **Menu ▾ → Connection Log** in the docked Workbench panel to inspect transport-stage diagnostics and error messages collected in memory during the current Notepad++ session. Use **Clear** to reset the view or **Close** to dismiss it. The log stores connection metadata only (never API keys, prompts, or document text); still redact any private URLs before sharing diagnostics in an issue report.
 
 Available AI context actions:
 - AI: Explain Selection

@@ -1,45 +1,118 @@
-# NppAIAssistant workspace
+# NppAIAssistant Workbench Reference
 
-Project and issue tracker: [GitHub](https://github.com/pingqLIN/NppAIAssistant).
-The workspace menu also provides **Help / About** and **GitHub project**.
+Project & issue tracker: [GitHub](https://github.com/pingqLIN/NppAIAssistant). The workspace menu also provides **Help / About** and **GitHub project**.
 
-The menu groups workspace access, conversations, selection actions, and settings/help with separators. The panel's **Menu** button opens the same actions. Service/model selection and task/output choices remain above the conversation. **View** selects formatted or raw replies; editor destination and send preview remain beside the composer.
+---
 
-## Preset prompts and conversation roles
+## 1. Layout & Menu Structure
 
-The preset selector chooses instructions for the next request. Its adjacent **Edit…** button opens Prompt Sections with **Scenario Modules** selected and the current preset in the title. Existing locks remain in effect; uncheck **Locked** to edit, then confirm with **OK**. Cancel leaves the saved prompt unchanged. Scenario instructions are saved separately for each preset. An existing shared scenario override is retained for every preset on first migration; resetting a preset restores only that preset's generated instructions. Other Prompt Sections, including Output Contract, remain shared settings.
+### 1.1 Panel Regions (Top to Bottom)
+1. **Header bar:** Workspace title and **Menu ▾** button (mirrors the main Plugins menu commands and adds **Connection Log**).
+2. **Provider & model row:** Switch the active AI provider and dynamically loaded model list.
+3. **Preset & reply-format row:** Choose the task preset and **Reply format**.
+4. **Conversation toolbar:** **New**, **Branch**, **A− / A+** (80%–150% display scale), and **View** mode switcher.
+5. **Generation controls row:** Provider-aware **Reasoning**, **Temperature**, and **Top-P** selectors (default: `Auto (model default)`).
+6. **Status strip & transcript:** Live request phase indicator and role-labeled conversation transcript.
+7. **Insertion & composer area:** Reply selector, **Insert reply**, draggable splitter, task input box, **Output to** destination, **Preview: On**, and **Send**.
 
-Below the task input, **Prompt blocks** lists the currently included sections in assembly order. Select a block to view its full content below or expand it for a summary; the task remains in its separate editable input. Included task, manual reference, and source data can be exchanged by dragging; policy and output sections stay ahead of request data. Omitted sections are not shown. For commands initiated from an editor selection, the source block is not shown in this workbench preview; inspect the selection in the editor. The chosen order is saved and used for the request; edits in the send-preview dialog can still change the final task, preset, and output. The list collapses on short panels. **Preview before send** remains beside Send and provides assembly status and editable task instructions.
+### 1.2 Menu Groups
+- Separators group actions into four sections: **Open workspace** → **Conversations & branching** → **Edit prompt... / Edit context templates... shortcuts** → **Connection Log, Settings & Help**.
 
-**Reply format** asks the model for Text, Markdown, JSON, or Structured JSON. **View** controls local rendering of the received reply. For example, Markdown can be requested and then read as either formatted text or raw source. Changing View makes no new AI request and does not alter the original reply used for editor insertion.
+---
 
-Conversation messages use explicit role labels, bold headers, distinct paragraph margins, and pale blue/green text backgrounds. Code keeps its monospace font and both display modes retain the role distinction. Windows high-contrast mode uses system text/background colors.
+## 2. Preset Prompts & Conversation Roles
 
-## Conversation branches
+### 2.1 Task Presets & Scenario Editing
+1. **Select a preset:** Pick the preset above the transcript to control instructions for the next request.
+2. **Edit scenario instructions:** Open **Menu ▾ → Edit prompt...** (or **Settings → Prompt & Behavior → Prompt Sections**) and select **Scenario Modules**:
+   - Built-in sections remain locked (**Lock section**) by default; clear the lock to edit.
+   - Click **Apply** (save without closing) or **OK** (save and close); **Cancel** discards unsaved changes since the last save.
+3. **Per-preset storage & reset scope:**
+   - Scenario instructions are stored independently per preset; on first migration from an older shared override, existing custom text is preserved across presets.
+   - Resetting a preset restores only that preset's generated instructions.
+   - Other prompt sections, including **Output Contract**, remain shared settings.
 
-Branch copies the entire visible transcript into a new local branch and switches to it. The original remains accessible through Previous / Next Conversation in the menu. Conversations are held in memory for the current run, with a maximum of eight local conversations; previous messages are not automatically sent to the provider and subsequent requests remain single-turn. Branching is disabled during a request.
+### 2.2 Send Preview & Input Drafts
+1. **Verify before sending:** Leave **Preview: On** checked next to **Send** to open **Compose AI Prompt** before transmission.
+2. **Inspect & adjust:** Review assembly status, local estimated input tokens, and optionally edit the final task, preset, or output choice.
+3. **Safe cancel:** Cancelling the preview starts no network request and preserves your composer draft.
 
-## Reply display
+### 2.3 Reply Format vs. Local View
+- **Reply format** asks the model for `Text`, `Markdown`, `JSON`, or `Structured JSON`.
+- **View** controls only local rendering of the received reply (for example, requesting `Markdown` and toggling between formatted display and raw source).
+- **Zero extra calls:** Switching **View** makes no new AI request and never modifies the original text used for [editor output](EDITOR_OUTPUT.md).
 
-Formatted view supports Markdown headings, bold, inline code, fenced code, bullet lists, and blockquotes. JSON is parsed before indentation, retaining original numeric and string lexemes. Invalid JSON is not repaired. This is a basic text renderer: tables, nested Markdown, HTML rendering, images, and clickable Markdown links are not supported. It does not fetch external resources.
+### 2.4 Role Styling & High-Contrast Support
+- Conversation entries use explicit bold role headers, distinct paragraph margins, and pale blue/green text backgrounds.
+- Code keeps a monospace font, and both display modes preserve role distinction.
+- Windows **High Contrast** mode switches automatically to system text and background colors.
 
-Raw view retains reply content. Display formatting never changes the original reply used by [editor output](EDITOR_OUTPUT.md). JSON formatting is bounded to 1 MiB and the existing parser's depth/node limits. Valid JSON uses a monospace font. Switching display mode does not make a provider request.
+---
 
-## Request status
+## 3. Conversation Branches
 
-Preparing, connecting, sending, waiting, receiving, and validating use a rotating indicator. Success, request error, and connection failure have distinct indicators; terminal animations stop after eight 350 ms ticks. Windows reduced-motion preference disables animation. Text labels remain available. An HTTP error is distinct from a failed send/receive connection. There is no automatic retry or claim that the connection is healthy while idle.
+### 3.1 Creating & Switching Branches
+1. Click **Branch** to copy the entire visible transcript into a new local branch and switch to it immediately.
+2. Return to earlier branches via **Menu ▾ → Previous conversation / Next conversation**.
 
-## Built-in prompts
+### 3.2 Single-Turn Limits
+- Conversations are held in memory for the current Notepad++ run only, up to a maximum of **8 local conversations**.
+- Branching never sends prior messages automatically to the provider; subsequent requests remain strictly single-turn.
+- **Branch** is disabled while a request is active.
 
-Code repair asks for the smallest correct change without invented dependencies. Refactoring preserves behavior and interfaces. Explanation separates source evidence from assumptions. Test generation calls for runnable normal/boundary/error cases and does not claim execution. Documentation stays within supported facts. Review prioritizes evidence, impact, and minimal fixes. Replacement-only output excludes conflicting Markdown/risk prose. Custom prompt templates remain unchanged and can override built-in defaults.
+---
 
-## Language coverage
+## 4. Reply Display Rules
 
-| Surface | English | Traditional Chinese | Japanese | Spanish |
+### 4.1 Formatted View (Markdown / JSON)
+- **Markdown support:** Headings, bold, inline code, fenced code blocks, bullet lists, and blockquotes.
+- **Not rendered:** Tables, nested Markdown, HTML, images, and clickable links; no external resources are ever fetched.
+- **JSON formatting:** Indented in a monospace font only after valid parsing, retaining original numeric and string lexemes (invalid JSON is never repaired). Formatting is bounded to **1 MiB** and the parser's depth/node limits.
+
+### 4.2 Raw View & Write Fidelity
+- Raw view displays the exact extracted model reply.
+- Display formatting never alters the original reply written into Notepad++.
+
+---
+
+## 5. Request Status Indicator
+
+### 5.1 Active Phases
+- A rotating indicator and text label track: **Preparing** → **Connecting** → **Sending** → **Waiting** → **Receiving** → **Validating**.
+
+### 5.2 Terminal States & Reduced Motion
+- **Success**, **Request error (HTTP error)**, and **Connection failure (send/receive)** use distinct indicators.
+- Terminal animations stop after 8 ticks (350 ms each); Windows **Reduced Motion** disables animation while keeping text labels.
+
+### 5.3 Diagnostics & Retry Boundary
+- There is no automatic retry and no idle "connection healthy" claim; open **Menu ▾ → Connection Log** for session transport metadata.
+
+---
+
+## 6. Built-in Preset Prompt Behavior
+
+| Preset | Default Instruction Focus |
+| --- | --- |
+| **Code Fix** | Requests the smallest correct fix without inventing dependencies. |
+| **Refactor** | Preserves existing behavior and public interfaces. |
+| **Explain Code** | Separates direct source evidence from assumptions. |
+| **Generate Tests** | Covers normal, boundary, and error cases without claiming test execution. |
+| **Write Docs** | Stays strictly within supported source facts. |
+| **Review** | Prioritizes evidence, impact, and minimal fixes. |
+
+- Replacement-only output excludes conflicting Markdown fencing and extra risk prose.
+- Custom prompt sections and Prompt Groups remain untouched and override built-in defaults cleanly.
+
+---
+
+## 7. Language Coverage
+
+| Surface | English (`en`) | Traditional Chinese (`TW-Zh`) | Japanese (`ja`) | Spanish (`es`) |
 | --- | --- | --- | --- | --- |
 | Existing `TextId` dictionary | 113 entries | 113 entries | 12 overrides | 12 overrides |
 | Main menu, destination, view, request status, help, preset names | Supported | Supported | Supported | Supported |
 | Response-language preference | Supported | Supported | Supported | Supported |
-| Advanced settings and technical diagnostics | Baseline | Mixed translation/English | English fallback | English fallback |
+| Advanced settings & technical diagnostics | Baseline | Mixed translation / English | English fallback | English fallback |
 
-Dictionary counts are code-level coverage, not an overall completion percentage. Main strings also exist outside `TextId`. Some placeholder, notification, and structured-output labels remain English. Japanese/Spanish are partial UI localizations, not complete translations. Linguistic review by native speakers and live Notepad++ layout acceptance remain pending.
+- **Note 1:** Dictionary counts reflect code-level coverage rather than overall translation percentage; additional strings live outside `TextId`.
+- **Note 2:** Some placeholder, notification, and structured-output labels remain English. Japanese and Spanish are partial workspace localizations pending native linguistic review and full layout acceptance.

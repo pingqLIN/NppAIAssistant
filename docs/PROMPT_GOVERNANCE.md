@@ -27,6 +27,28 @@ data, state material unknowns, avoid claims of unavailable actions, preserve
 the source boundary, follow the runtime-selected output contract, and prefer a
 smallest correct editor transformation.
 
+## Glass-box prompt workflow (v0.3.0.0)
+
+NppAIAssistant structures prompt authoring around three operational guarantees:
+
+### 1. Inspect and budget before sending
+
+- **Effective Prompt (Read-only):** Inside **Settings → Prompt & Behavior**, switch **View** to **Effective Prompt (Read-only)** to inspect the exact assembled sections for your current draft along with local per-section and total estimated input token counts (local heuristic estimates, not exact provider billing totals).
+- **Preview before send (`Preview: On`):** Keeping **Preview: On** enabled in the Workbench opens **Compose AI Prompt** right before transmission so you can verify the final task instruction, runtime summary, and estimated input tokens or cancel with zero network calls.
+
+### 2. Editable layers with guardrails
+
+- **Per-section locking (`Lock section`):** Built-in **Prompt Policy** (`Mandatory System`), **Identity**, **Rules**, **Assignment**, **Scenario Modules**, and **Output Contract** start locked to prevent accidental edits. Clear **Lock section** to edit a section, insert dynamic variables (`{{PROVIDER}}`, `{{MODEL}}`, `{{LANGUAGE}}`, `{{TIMESTAMP}}`), or click **Reset to default** to restore only that section's default text.
+- **Per-preset Scenario Modules:** Scenario instructions are saved separately for each task preset (`Custom`, `Code Fix`, `Refactor`, `Explain Code`, `Generate Tests`, `Write Docs`), while core policy and Output Contract remain shared.
+- **Safe Legacy Full Prompt Override:** Older full-prompt overrides remain available under **View → Legacy Full Prompt Override** via an explicit toggle. Disabling the legacy override preserves a recoverable backup while returning requests to modular section assembly.
+- **Runtime enforcement outside the prompt:** Provider capability checks, native `json_schema` Structured JSON transport, local closed-subset schema validation, credential redaction, and single-Undo editor write safeguards are enforced in C++ runtime code regardless of prompt edits.
+
+### 3. Manage prompts as local files
+
+- **Prompt Groups (`.npprompt`):** Under **Settings → Options & Workspace → Prompt Groups**, manage UTF-8 `.npprompt` group files stored in `PromptGroups\` beside `NppAIAssistant.ini` (`Open File`, `New Blank`, `Reload`). Because they are plain text files, you can edit them directly in Notepad++ and version-control them with your project.
+- **Import Documents:** Under **Options & Workspace → Import Documents**, point **Folder** at a local directory and click **Scan** to discover `.md`, `.markdown`, `.txt`, and `.prompt` files (supporting optional YAML front matter `title:` and `npprompt-kind:`). Imported documents are wrapped as `<external_document trust="untrusted">` during assembly.
+- **Right-click Edit templates & starter templates:** Pair file-backed groups with up to three custom right-click templates on **Settings → Right-click Edit** (`Review Selection`, `Rewrite Clearly`, `Summarize`, or your own prompts with optional **Replace selected text**). Ready-to-use tool templates are included in [`templates/prompts/`](../templates/prompts/).
+
 ## Prompt section locks
 
 The built-in Prompt Policy, Identity, Rules, Assignment, Scenario Modules, and

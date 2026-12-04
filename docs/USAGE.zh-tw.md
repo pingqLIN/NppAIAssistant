@@ -43,21 +43,25 @@
 - API Key 與 OAuth token 儲存在 `%LocalAppData%\Notepad++\AIAssistant`。
 - 機敏值使用 Windows DPAPI 保護。
 - 非機敏偏好設定儲存在 `%AppData%\Notepad++\plugins\config\NppAIAssistant.ini`。
+- 若需在可攜或隔離測試環境指定獨立的非機敏設定目錄，可於啟動 Notepad++ 前設定 `NPPAI_CONFIG_DIR` 環境變數（行程層級生效）。
 - 舊版 roaming secure blob 會在新版首次啟動時自動遷移。
 
-## 工作台與 AI 服務（尚未發布的開發分支）
+## 設定工作區與工作台（v0.3.0.0）
 
-「AI 服務」分頁先放置預設提供商偏好設定，再以下拉選單選擇要編輯的服務，
-只顯示該來源的相關連線設定。工作台／Plugins 選單增加「編輯提示詞」與
-「編輯右鍵樣板」捷徑，可直接開啟指定設定；原本四個選取內容快捷命令
-不再出現在這兩處，但情境預設與 AI 右鍵模板仍予保留。
+設定視窗整合為四大頂層分頁，並於底部提供交易式 **Apply／OK／Cancel** 操作（**Apply** 立即儲存不關閉視窗；**Cancel** 捨棄自上次儲存後的變更）：
 
-模型參數預設 Auto，代表不額外傳送採樣或推理參數。已辨識的 OpenAI 推理
-模型提供 Low／Medium／High 推理強度；已辨識的 OpenAI 非推理模型、Gemini
-和 Chat Completions 模式的相容服務提供 Temperature／Top-P。不能確認支援
-的選項會停用；服務端是否接受該參數仍取決於實際模型。「提示詞與行為」
-分頁將提示詞預覽移到最上方，顯示各區塊啟用狀態，以及切換情境時新增、
-移除或修改的區塊。
+1. **AI Services**：設定預設 AI 提供商、介面語言（跟隨 Notepad++、`en`、`TW-Zh`、`ja`、`es`）、**右鍵修飾鍵**（`Ctrl`、`Shift`、`Alt`、`Ctrl+Shift` 或 `Disabled`），以及是否要求以 **Ctrl+Enter** 送出。提供商區塊依選擇動態顯示對應連線欄位，支援 **OpenAI**、**Gemini**、**Claude**、**OpenRouter**、**LM Studio**、**OpenAI Compatible** 與 **OpenAI Compatible 2**（兩組相容設定檔皆支援自訂顯示名稱、HTTPS／HTTP Base URL 與 Chat Completions／Responses 模式）；切換或重新載入服務時會自動清除過期的模型選擇。
+2. **Prompt & Behavior**：透過上方 **View** 切換 **Prompt Sections**（鎖定／解鎖編輯內建區塊、插入變數或重設為預設值）、**Effective Prompt (Read-only)**（唯讀檢視組裝後的完整提示詞與本機各區塊／總計輸入 token 預估），以及 **Legacy Full Prompt Override**（明確開關控制，停用時保留可還原備份）。
+3. **Options & Workspace**：
+   - **Prompt Groups**：選擇、開啟（**Open File**）、新建空白（**New Blank**）或重新載入（**Reload**）本機 Prompt Catalog 提示詞群組檔案。
+   - **Import Documents**：指定本機資料夾（**Browse**、**Open**、**Scan**）掃描可供使用的外部參考文件。
+   - **Workspace**：切換使用**目前檔案所在目錄**或自訂路徑（**Browse**）。
+   - **Prompt Options**：設定預設 **Preset**、**回覆語言**、**回覆詳盡度**、**輸出格式**（`Text`、`Markdown`、`JSON`、`Structured JSON` 及 `Generic Structured Result`／`Document Review` schema、嚴格模式、本機驗證）與開啟 **Reference notes...**。
+4. **Right-click Edit**：設定最多三組自訂右鍵樣板（選單名稱、啟用開關、提示詞與是否取代選取文字）。
+
+工作台 **Menu ▾** 與 Plugins 選單提供「**編輯提示詞...**」與「**編輯右鍵樣板...**」捷徑，可直接跳至對應設定分頁；工作台選單另提供 **Connection Log（連線終端監看）**。原本四個獨立選取命令不再列於上述選單，對應的任務預設與修飾鍵右鍵選單仍完整保留。
+
+模型生成參數預設為 **Auto (model default)**，代表不額外傳送採樣或推理參數。已辨識的 OpenAI 推理模型提供 **Low／Medium／High** 推理強度；已辨識的 OpenAI 非推理模型、Gemini 和 Chat Completions 模式的相容服務提供 **Temperature／Top-P**；不支援的選項會自動停用，實際接受程度仍取決於目標模型與端點。
 
 ## 提示詞組裝
 
@@ -169,7 +173,9 @@ Provider 請求在 UI 執行緒外處理。請求進行時，面板使用獨立�
 
 ## 右鍵選單動作
 
-在 Notepad++ 選取文字後，可使用下列 AI 右鍵動作：
+選取文字後按住設定的**右鍵修飾鍵**（預設 **Ctrl**；可於 **AI Services** 分頁調整為 **Ctrl**、**Shift**、**Alt**、**Ctrl+Shift** 或 **Disabled**）再點擊滑鼠右鍵，即可開啟 AI 操作選單。一般右鍵、**Shift+F10** 與鍵盤 **Menu 鍵**始終維持 Notepad++ 原生行為。欲完全停用 AI 右鍵選單，將修飾鍵設為 **Disabled** 後按 **Apply** 或 **OK** 即可。
+
+內建 AI 右鍵動作包括：
 
 - AI: Explain Selection
 - AI: Refactor Selection
@@ -177,6 +183,10 @@ Provider 請求在 UI 執行緒外處理。請求進行時，面板使用獨立�
 - AI: Fix Selection
 
 這些動作針對快速的編輯器內操作設計。
+
+## 連線終端監看（Connection Log）
+
+在停靠的工作台面板點擊 **Menu ▾ → Connection Log**，可檢視本次 Notepad++ 工作階段暫存於記憶體的連線階段與錯誤中繼資料，並透過 **Clear** 清除或 **Close** 關閉。此檢視不記錄 API 金鑰、提示詞或文件內文；分享診斷資訊回報問題前，仍請移除任何私人端點網址。
 
 ## AI 面板流程
 

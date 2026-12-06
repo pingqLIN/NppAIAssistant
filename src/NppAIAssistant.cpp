@@ -47,8 +47,10 @@ constexpr wchar_t kPanelTitle[] = L"NppAIAssistant Workspace";
 constexpr int kSettingsSchemaVersion = 1;
 constexpr int kPromptHarnessVersion = 3;
 constexpr size_t kMenuCount = 12;
-constexpr size_t kToolbarProjectLinkCommandIndex = 11;
-static_assert(kToolbarProjectLinkCommandIndex < kMenuCount, "toolbar command index must be valid");
+constexpr size_t kToolbarWorkbenchCommandIndex = 0;
+constexpr size_t kGitHubProjectCommandIndex = 11;
+static_assert(kToolbarWorkbenchCommandIndex < kMenuCount, "toolbar command index must be valid");
+static_assert(kGitHubProjectCommandIndex < kMenuCount, "GitHub command index must be valid");
 constexpr size_t kMaxLocalConversationCount = 8;
 constexpr UINT_PTR kCopilotPollTimerId = 9001;
 constexpr UINT_PTR kRequestAnimationTimerId = 9002;
@@ -171,6 +173,23 @@ enum class PromptSectionId {
   TaskInstruction,
   SourceContext,
   PromptGroupItems,
+};
+
+enum class PromptPreviewCategory {
+  BuiltInPolicy,
+  CustomPrompt,
+  UserInput,
+  SourceText,
+  ReferenceNotes,
+  RuntimeContext,
+  LegacyOverride,
+};
+
+struct PromptPreviewSpan {
+  size_t start = 0;
+  size_t length = 0;
+  size_t headerLength = 0;
+  PromptPreviewCategory category = PromptPreviewCategory::BuiltInPolicy;
 };
 
 enum class RequestProgressState {
@@ -561,6 +580,7 @@ struct PromptSection {
 struct PromptAssemblyResult {
   std::vector<PromptSection> sections;
   std::wstring fullPrompt;
+  std::vector<PromptPreviewSpan> previewSpans;
   std::wstring stablePrefix;
   std::wstring dynamicSuffix;
   PromptAssemblyManifest manifest;
@@ -608,8 +628,12 @@ struct PromptDraftState {
   std::wstring sourceContext;
   bool attachesActiveDocument = false;
   std::wstring assembledPrompt;
+  std::vector<PromptPreviewSpan> assembledPromptSpans;
   std::wstring assembledStablePrefix;
   PromptAssemblyManifest assemblyManifest;
+  HWND fullPromptPreview = nullptr;
+  HWND previewLegend = nullptr;
+  bool showFullPrompt = false;
   std::wstring finalPrompt;
   SelectionContext selection;
   bool replaceSelection = false;
@@ -1188,7 +1212,7 @@ const wchar_t *tr(TextId id) {
     case TextId::CompatibleTitle:
       return L"OpenAI \u76F8\u5BB9\u670D\u52D9\u8207 LM Studio";
     case TextId::CompatibleDisplayNameLabel:
-      return L"OpenAI \u76F8\u5BB9\u670D\u52D9\u986F\u793A\u540D\u7A31\uFF1A";
+      return L"\u986F\u793A\u540D\u7A31\uFF1A";
     case TextId::CompatibleBaseUrlLabel:
       return L"\u57FA\u5E95 URL\uFF1A";
     case TextId::CompatibleApiKeyLabel:
@@ -1244,7 +1268,7 @@ const wchar_t *tr(TextId id) {
     case TextId::PromptSectionIncludeEditable:
       return L"\u7D0D\u5165\u9019\u500B\u53EF\u7DE8\u8F2F\u5340\u584A";
     case TextId::PromptSectionLock:
-      return L"\u9396\u5B9A\u5340\u584A";
+      return L"\u9396\u5B9A";
     case TextId::PromptSectionReset:
       return L"\u91CD\u7F6E\u70BA\u9810\u8A2D\u503C";
     case TextId::PromptSectionLockedHint:
@@ -1426,7 +1450,7 @@ const wchar_t *tr(TextId id) {
   case TextId::CompatibleTitle:
     return L"OpenAI-Compatible Services and LM Studio";
   case TextId::CompatibleDisplayNameLabel:
-    return L"OpenAI-compatible display name:";
+    return L"Display name:";
   case TextId::CompatibleBaseUrlLabel:
     return L"Base URL:";
   case TextId::CompatibleApiKeyLabel:
@@ -1482,7 +1506,7 @@ const wchar_t *tr(TextId id) {
   case TextId::PromptSectionIncludeEditable:
     return L"Include this editable section";
   case TextId::PromptSectionLock:
-    return L"Lock section";
+    return L"Lock";
   case TextId::PromptSectionReset:
     return L"Reset to default";
   case TextId::PromptSectionLockedHint:
@@ -1608,7 +1632,7 @@ void registerToolbarIcon() {
       !::IsWindow(g_nppData._nppHandle)) {
     return;
   }
-  const auto &command = g_funcItems[kToolbarProjectLinkCommandIndex];
+  const auto &command = g_funcItems[kToolbarWorkbenchCommandIndex];
   if (!command._pFunc || command._cmdID <= 0 || !loadToolbarIcons()) return;
 
   const auto version = ::SendMessageW(
@@ -4726,7 +4750,7 @@ void applyLocalizedSettingsText(HWND hwnd) {
   ::SetWindowTextW(::GetDlgItem(hwnd, IDC_CLAUDE_KEY_LABEL),
                    tr(TextId::SettingsClaudeKeyLabel));
   ::SetWindowTextW(::GetDlgItem(hwnd, IDC_OPENROUTER_KEY_LABEL),
-                   L"OpenRouter API Key:");
+                   g_uiLanguage == UiLanguage::Chinese ? L"OpenRouter 金鑰：" : L"OpenRouter Key:");
   ::SetWindowTextW(::GetDlgItem(hwnd, IDC_DEFAULT_PROVIDER_GROUP),
                    tr(TextId::SettingsDefaultProviderGroup));
   ::SetWindowTextW(::GetDlgItem(hwnd, IDC_DEFAULT_PROVIDER_LABEL),
@@ -4761,24 +4785,24 @@ void applyLocalizedSettingsText(HWND hwnd) {
                        : L"Encoding suggestion:");
   ::SetWindowTextW(::GetDlgItem(hwnd, IDC_DETAIL_LEVEL_LABEL),
                    g_uiLanguage == UiLanguage::Chinese
-                       ? L"\u56DE\u8986\u8A73\u7D30\u5EA6\uFF1A"
-                       : L"Response detail:");
+                       ? L"\u8A73\u7D30\uFF1A"
+                       : L"Detail:");
   ::SetWindowTextW(::GetDlgItem(hwnd, IDC_OUTPUT_MODE_LABEL),
                    g_uiLanguage == UiLanguage::Chinese
                        ? L"\u8F38\u51FA\u683C\u5F0F\uFF1A"
                                                         : L"Output format:");
   ::SetWindowTextW(::GetDlgItem(hwnd, IDC_STRUCTURED_SCHEMA_LABEL),
                    g_uiLanguage == UiLanguage::Chinese
-                       ? L"\u7D50\u69CB\u5316 schema\uFF1A"
-                                                        : L"Structured schema:");
+                       ? L"Schema："
+                                                        : L"Schema:");
   ::SetWindowTextW(::GetDlgItem(hwnd, IDC_STRUCTURED_STRICT_CHECK),
                    g_uiLanguage == UiLanguage::Chinese
-                       ? L"\u56B4\u683C schema"
-                                                        : L"Strict schema");
+                       ? L"\u56B4\u683C"
+                                                        : L"Strict");
   ::SetWindowTextW(::GetDlgItem(hwnd, IDC_STRUCTURED_VALIDATE_CHECK),
                    g_uiLanguage == UiLanguage::Chinese
-                       ? L"\u9A57\u8B49\u56DE\u61C9"
-                                                        : L"Validate response");
+                       ? L"\u9A57\u8B49"
+                                                        : L"Validate");
   ::SetWindowTextW(::GetDlgItem(hwnd, IDC_SCENARIO_GROUP),
                    g_uiLanguage == UiLanguage::Chinese
                        ? L"\u60C5\u5883\u6A21\u7D44"
@@ -6078,8 +6102,38 @@ buildPromptSectionsForConfig(const AIAssistantConfig &config,
   return sections;
 }
 
-std::wstring renderPromptSections(const std::vector<PromptSection> &sections) {
+PromptPreviewCategory promptPreviewCategoryForSection(
+    const PromptSection &section) {
+  switch (section.id) {
+  case PromptSectionId::PromptGroupItems:
+    return PromptPreviewCategory::CustomPrompt;
+  case PromptSectionId::TaskInstruction:
+    return PromptPreviewCategory::UserInput;
+  case PromptSectionId::SourceContext:
+    return PromptPreviewCategory::SourceText;
+  case PromptSectionId::Memory:
+    return PromptPreviewCategory::ReferenceNotes;
+  case PromptSectionId::RuntimeContext:
+    return PromptPreviewCategory::RuntimeContext;
+  default:
+    return section.trust == PromptSourceTrust::UntrustedData
+               ? PromptPreviewCategory::ReferenceNotes
+               : PromptPreviewCategory::BuiltInPolicy;
+  }
+}
+
+bool isPromptPreviewCjkChar(wchar_t value) {
+  return (value >= 0x3400 && value <= 0x4DBF) ||
+         (value >= 0x4E00 && value <= 0x9FFF) ||
+         (value >= 0xF900 && value <= 0xFAFF);
+}
+
+std::wstring renderPromptSections(
+    const std::vector<PromptSection> &sections,
+    std::vector<PromptPreviewSpan> *previewSpans = nullptr) {
   std::wstringstream prompt;
+  if (previewSpans) previewSpans->clear();
+  size_t offset = 0;
   bool first = true;
   for (const PromptSection &section : sections) {
     if (!section.included) {
@@ -6087,9 +6141,20 @@ std::wstring renderPromptSections(const std::vector<PromptSection> &sections) {
     }
     if (!first) {
       prompt << L"\n\n";
+      offset += 2;
     }
-    prompt << L"[" << section.label << L"]\n";
+    const size_t sectionStart = offset;
+    const std::wstring header =
+        L"[" + std::wstring(section.label ? section.label : L"") + L"]\n";
+    prompt << header;
+    offset += header.size();
     prompt << section.content;
+    offset += section.content.size();
+    if (previewSpans) {
+      previewSpans->push_back({
+          sectionStart, header.size() + section.content.size(), header.size(),
+          promptPreviewCategoryForSection(section)});
+    }
     first = false;
   }
   return prompt.str();
@@ -6151,7 +6216,7 @@ PromptAssemblyResult buildPromptAssemblyResult(
   }
   result.manifest = buildPromptAssemblyManifest(
       buildGovernanceProfile(config, forceCodeOnlyOutput), manifestInputs);
-  result.fullPrompt = renderPromptSections(result.sections);
+  result.fullPrompt = renderPromptSections(result.sections, &result.previewSpans);
   if (config.legacyPromptOverrideEnabled &&
       !config.promptPreviewOverride.empty()) {
     std::wstring overridden = normalizePromptLineEndings(config.promptPreviewOverride);
@@ -6172,6 +6237,12 @@ PromptAssemblyResult buildPromptAssemblyResult(
                     wrapUntrustedPromptData(L"source_context", sourceContext);
     }
     result.fullPrompt = normalizePromptLineEndings(overridden);
+    result.previewSpans.clear();
+    if (!result.fullPrompt.empty()) {
+      result.previewSpans.push_back({
+          0, result.fullPrompt.size(), 0,
+          PromptPreviewCategory::LegacyOverride});
+    }
     result.stablePrefix.clear();
     result.dynamicSuffix = result.fullPrompt;
     const PromptManifestInput overrideInput = {
@@ -6742,6 +6813,217 @@ void updatePromptComposerStatus(HWND hwnd, const PromptDraftState &draft) {
                    runtimeSummary.c_str());
 }
 
+struct PromptPreviewPalette {
+  COLORREF foreground;
+  COLORREF background;
+};
+
+constexpr COLORREF kPromptPreviewCjkTextColor = RGB(143, 79, 0);
+
+PromptPreviewPalette promptPreviewPalette(PromptPreviewCategory category) {
+  switch (category) {
+  case PromptPreviewCategory::CustomPrompt:
+  case PromptPreviewCategory::LegacyOverride:
+    return {RGB(86, 49, 133), RGB(243, 236, 251)};
+  case PromptPreviewCategory::UserInput:
+    return {RGB(34, 101, 57), RGB(231, 245, 235)};
+  case PromptPreviewCategory::SourceText:
+    return {RGB(137, 74, 23), RGB(253, 240, 223)};
+  case PromptPreviewCategory::ReferenceNotes:
+    return {RGB(23, 98, 96), RGB(228, 244, 241)};
+  case PromptPreviewCategory::RuntimeContext:
+    return {RGB(72, 82, 96), RGB(239, 241, 244)};
+  case PromptPreviewCategory::BuiltInPolicy:
+  default:
+    return {RGB(34, 65, 119), RGB(232, 240, 253)};
+  }
+}
+
+size_t promptPreviewEditOffset(const std::wstring &canonicalText,
+                               size_t canonicalOffset) {
+  canonicalOffset = std::min(canonicalOffset, canonicalText.size());
+  const size_t extraLineBreaks = static_cast<size_t>(std::count(
+      canonicalText.begin(), canonicalText.begin() + canonicalOffset, L'\n'));
+  return canonicalOffset + extraLineBreaks;
+}
+
+void applyPromptPreviewFormatRange(HWND control, LONG start, LONG end,
+                                   const CHARFORMAT2W &format) {
+  if (!control || start < 0 || end <= start) return;
+  CHARRANGE range{start, end};
+  ::SendMessageW(control, EM_EXSETSEL, 0,
+                 reinterpret_cast<LPARAM>(&range));
+  ::SendMessageW(control, EM_SETCHARFORMAT, SCF_SELECTION,
+                 reinterpret_cast<LPARAM>(&format));
+}
+
+void applyPromptPreviewFormatting(
+    HWND control, const std::wstring &canonicalText,
+    const std::vector<PromptPreviewSpan> &spans) {
+  if (!control) return;
+  const std::wstring displayText = toWin32EditText(canonicalText);
+  ::SetWindowTextW(control, displayText.c_str());
+  ::SendMessageW(control, EM_SETBKGNDCOLOR, 0, RGB(255, 255, 255));
+
+  CHARFORMAT2W base{};
+  base.cbSize = sizeof(base);
+  base.dwMask = CFM_COLOR | CFM_BACKCOLOR | CFM_BOLD;
+  base.dwEffects = 0;
+  base.crTextColor = RGB(37, 43, 52);
+  base.crBackColor = RGB(255, 255, 255);
+  ::SendMessageW(control, EM_SETCHARFORMAT, SCF_ALL,
+                 reinterpret_cast<LPARAM>(&base));
+
+  for (const PromptPreviewSpan &span : spans) {
+    if (span.length == 0 || span.start >= canonicalText.size()) continue;
+    const size_t canonicalEnd =
+        std::min(canonicalText.size(), span.start + span.length);
+    const LONG start = static_cast<LONG>(
+        promptPreviewEditOffset(canonicalText, span.start));
+    const LONG end = static_cast<LONG>(
+        promptPreviewEditOffset(canonicalText, canonicalEnd));
+    const PromptPreviewPalette palette = promptPreviewPalette(span.category);
+    CHARFORMAT2W sectionFormat{};
+    sectionFormat.cbSize = sizeof(sectionFormat);
+    sectionFormat.dwMask = CFM_COLOR | CFM_BACKCOLOR;
+    sectionFormat.crTextColor = palette.foreground;
+    sectionFormat.crBackColor = palette.background;
+    applyPromptPreviewFormatRange(control, start, end, sectionFormat);
+
+    if (span.headerLength > 0) {
+      const size_t canonicalHeaderEnd =
+          std::min(canonicalEnd, span.start + span.headerLength);
+      CHARFORMAT2W headerFormat{};
+      headerFormat.cbSize = sizeof(headerFormat);
+      headerFormat.dwMask = CFM_BOLD;
+      headerFormat.dwEffects = CFE_BOLD;
+      applyPromptPreviewFormatRange(
+          control, start,
+          static_cast<LONG>(promptPreviewEditOffset(
+              canonicalText, canonicalHeaderEnd)),
+          headerFormat);
+    }
+  }
+
+  // CJK ideographs receive a second, orthogonal text-color cue. Section
+  // backgrounds continue to identify where each part of the prompt came from.
+  for (size_t i = 0; i < displayText.size();) {
+    if (!isPromptPreviewCjkChar(displayText[i])) {
+      ++i;
+      continue;
+    }
+    const size_t start = i++;
+    while (i < displayText.size() && isPromptPreviewCjkChar(displayText[i])) ++i;
+    CHARFORMAT2W cjkFormat{};
+    cjkFormat.cbSize = sizeof(cjkFormat);
+    cjkFormat.dwMask = CFM_COLOR;
+    cjkFormat.crTextColor = kPromptPreviewCjkTextColor;
+    applyPromptPreviewFormatRange(control, static_cast<LONG>(start),
+                                  static_cast<LONG>(i), cjkFormat);
+  }
+
+  CHARRANGE beginning{0, 0};
+  ::SendMessageW(control, EM_EXSETSEL, 0,
+                 reinterpret_cast<LPARAM>(&beginning));
+}
+
+HWND createPromptComposerRichEdit(HWND dialog, int controlId, HWND anchor,
+                                  bool compact) {
+  static HMODULE richEditModule = ::LoadLibraryExW(
+      L"Msftedit.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+  if (!richEditModule || !dialog || !anchor) return nullptr;
+
+  RECT rect{};
+  if (!::GetWindowRect(anchor, &rect)) return nullptr;
+  POINT points[2] = {{rect.left, rect.top}, {rect.right, rect.bottom}};
+  ::MapWindowPoints(nullptr, dialog, points, 2);
+  const DWORD style = WS_CHILD | ES_READONLY |
+      (compact ? ES_AUTOHSCROLL | ES_NOHIDESEL
+               : ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL |
+                     WS_BORDER | WS_TABSTOP);
+  HWND control = ::CreateWindowExW(
+      compact ? 0 : WS_EX_CLIENTEDGE, L"RICHEDIT50W", L"", style,
+      points[0].x, points[0].y, points[1].x - points[0].x,
+      points[1].y - points[0].y, dialog,
+      reinterpret_cast<HMENU>(static_cast<INT_PTR>(controlId)),
+      g_hInst ? g_hInst : ::GetModuleHandleW(nullptr), nullptr);
+  if (!control) return nullptr;
+
+  ::SendMessageW(control, EM_SETLIMITTEXT,
+                 static_cast<WPARAM>(kPromptComposerEditMaxChars), 0);
+  ::SendMessageW(control, EM_SETBKGNDCOLOR, 0, RGB(255, 255, 255));
+  const HFONT font = reinterpret_cast<HFONT>(
+      ::SendMessageW(anchor, WM_GETFONT, 0, 0));
+  if (font) ::SendMessageW(control, WM_SETFONT,
+                           reinterpret_cast<WPARAM>(font), TRUE);
+  return control;
+}
+
+void updatePromptComposerFullPreview(HWND, PromptDraftState &draft) {
+  if (!draft.fullPromptPreview) return;
+  applyPromptPreviewFormatting(draft.fullPromptPreview, draft.assembledPrompt,
+                               draft.assembledPromptSpans);
+}
+
+void updatePromptComposerPreviewLegend(HWND, PromptDraftState &draft) {
+  if (!draft.previewLegend) return;
+  struct LegendItem {
+    PromptPreviewCategory category;
+    const wchar_t *label;
+  };
+  const std::array<LegendItem, 7> items = {{
+      {PromptPreviewCategory::BuiltInPolicy,
+       uiText(L"Built-in", L"內建模板", L"組み込み", L"Integrado")},
+      {PromptPreviewCategory::CustomPrompt,
+       uiText(L"Custom prompt", L"自製提示詞", L"カスタムプロンプト", L"Prompt personalizado")},
+      {PromptPreviewCategory::UserInput,
+       uiText(L"Task input", L"任務輸入", L"タスク入力", L"Entrada de tarea")},
+      {PromptPreviewCategory::SourceText,
+       uiText(L"Source text", L"文件／選取文字", L"ソーステキスト", L"Texto fuente")},
+      {PromptPreviewCategory::ReferenceNotes,
+       uiText(L"Reference", L"參考資料", L"参照資料", L"Referencia")},
+      {PromptPreviewCategory::RuntimeContext,
+       uiText(L"Runtime", L"執行環境", L"実行環境", L"Entorno")},
+      {PromptPreviewCategory::CustomPrompt,
+       uiText(L"Chinese text", L"中文文案", L"漢字テキスト", L"Texto chino")},
+  }};
+  std::wstring legend;
+  std::vector<PromptPreviewSpan> spans;
+  for (const LegendItem &item : items) {
+    if (!legend.empty()) legend += L"   ";
+    const size_t start = legend.size();
+    legend += item.label;
+    spans.push_back({start, std::wstring(item.label).size(), 0,
+                     item.category});
+  }
+  applyPromptPreviewFormatting(draft.previewLegend, legend, spans);
+}
+
+void setPromptComposerViewMode(HWND hwnd, PromptDraftState &draft) {
+  const HWND editor = ::GetDlgItem(hwnd, IDC_COMPOSER_FINAL_PROMPT_EDIT);
+  const bool showPreview = draft.showFullPrompt &&
+                           draft.fullPromptPreview && draft.previewLegend;
+  if (editor) ::ShowWindow(editor, showPreview ? SW_HIDE : SW_SHOW);
+  if (draft.fullPromptPreview)
+    ::ShowWindow(draft.fullPromptPreview, showPreview ? SW_SHOW : SW_HIDE);
+  if (draft.previewLegend)
+    ::ShowWindow(draft.previewLegend, showPreview ? SW_SHOW : SW_HIDE);
+  ::SetWindowTextW(
+      ::GetDlgItem(hwnd, IDC_COMPOSER_FINAL_PROMPT_LABEL),
+      showPreview
+          ? uiText(L"Full submitted prompt (read-only):",
+                   L"完整送出提示詞（唯讀）：",
+                   L"送信する完全なプロンプト（読み取り専用）：",
+                   L"Prompt completo enviado (solo lectura):")
+          : tr(TextId::ComposerTaskInstructionsLabel));
+  if (showPreview) {
+    updatePromptComposerFullPreview(hwnd, draft);
+    ::SetFocus(draft.fullPromptPreview);
+  } else if (editor) {
+    ::SetFocus(editor);
+  }
+}
+
 void recomputePromptComposer(HWND hwnd, PromptDraftState &draft,
                              bool restoreTaskInstructions) {
   if (restoreTaskInstructions) {
@@ -6754,10 +7036,12 @@ void recomputePromptComposer(HWND hwnd, PromptDraftState &draft,
       draft.config, draft.assemblyContext, draft.finalPrompt,
       draft.forceCodeOnlyOutput, draft.sourceContext);
   draft.assembledPrompt = assembly.fullPrompt;
+  draft.assembledPromptSpans = assembly.previewSpans;
   draft.assembledStablePrefix = assembly.stablePrefix;
   draft.assemblyManifest = assembly.manifest;
   if (draft.hasEditorInputError) draft.assembledStablePrefix.clear();
   updatePromptComposerStatus(hwnd, draft);
+  if (draft.showFullPrompt) updatePromptComposerFullPreview(hwnd, draft);
 }
 
 void applyLocalizedPromptComposerText(HWND hwnd, const PromptDraftState &draft) {
@@ -6802,6 +7086,21 @@ INT_PTR CALLBACK PromptComposerDlgProc(HWND hwnd, UINT message, WPARAM wParam,
     applyLocalizedPromptComposerText(hwnd, *draft);
     syncPromptComposerControls(hwnd, *draft);
     initializePromptComposerTaskTemplates(hwnd, *draft);
+    const HWND taskEditor =
+        ::GetDlgItem(hwnd, IDC_COMPOSER_FINAL_PROMPT_EDIT);
+    draft->fullPromptPreview = createPromptComposerRichEdit(
+        hwnd, IDC_COMPOSER_FULL_PROMPT_PREVIEW, taskEditor, false);
+    const HWND legendAnchor =
+        ::GetDlgItem(hwnd, IDC_COMPOSER_PREVIEW_LEGEND_ANCHOR);
+    draft->previewLegend = createPromptComposerRichEdit(
+        hwnd, IDC_COMPOSER_PREVIEW_LEGEND, legendAnchor, true);
+    if (draft->previewLegend && legendAnchor)
+      ::ShowWindow(legendAnchor, SW_HIDE);
+    if (!draft->fullPromptPreview || !draft->previewLegend)
+      ::EnableWindow(
+          ::GetDlgItem(hwnd, IDC_COMPOSER_SHOW_FULL_PROMPT_CHECK), FALSE);
+    updatePromptComposerPreviewLegend(hwnd, *draft);
+    setPromptComposerViewMode(hwnd, *draft);
     draft->hasEditorInputError = !replacePromptComposerFinalText(
         hwnd, *draft, normalizePromptLineEndings(draft->finalPrompt));
     recomputePromptComposer(hwnd, *draft, false);
@@ -6813,6 +7112,15 @@ INT_PTR CALLBACK PromptComposerDlgProc(HWND hwnd, UINT message, WPARAM wParam,
       return TRUE;
     }
     switch (LOWORD(wParam)) {
+    case IDC_COMPOSER_SHOW_FULL_PROMPT_CHECK:
+      if (HIWORD(wParam) == BN_CLICKED) {
+        draft->showFullPrompt =
+            ::IsDlgButtonChecked(hwnd, IDC_COMPOSER_SHOW_FULL_PROMPT_CHECK) ==
+            BST_CHECKED;
+        setPromptComposerViewMode(hwnd, *draft);
+      }
+      return TRUE;
+
     case IDC_COMPOSER_TASK_TEMPLATE_COMBO:
       if (HIWORD(wParam) == CBN_SELCHANGE) {
         HWND combo = ::GetDlgItem(hwnd, IDC_COMPOSER_TASK_TEMPLATE_COMBO);
@@ -7668,11 +7976,66 @@ void applyLocalizedContextTemplateControls(HWND hwnd) {
   ::SetDlgItemTextW(hwnd, IDC_CONTEXT_TEMPLATE_NAME_LABEL,
                     zh ? L"名稱：" : L"Name:");
   ::SetDlgItemTextW(hwnd, IDC_CONTEXT_TEMPLATE_ENABLED_CHECK,
-                    zh ? L"啟用此模板" : L"Enable this template");
+                    zh ? L"啟用" : L"Enable");
   ::SetDlgItemTextW(hwnd, IDC_CONTEXT_TEMPLATE_REPLACE_CHECK,
-                    zh ? L"取代選取文字" : L"Replace selected text");
+                    zh ? L"取代選取" : L"Replace text");
   ::SetDlgItemTextW(hwnd, IDC_CONTEXT_TEMPLATE_PROMPT_LABEL,
                     zh ? L"提示詞內容：" : L"Prompt:");
+}
+
+void fitSettingsCheckboxesToText(HWND hwnd) {
+  constexpr std::array<int, 8> checkboxIds = {
+      IDC_SEND_SHORTCUT_CHECK,
+      IDC_CONTEXT_TEMPLATE_ENABLED_CHECK,
+      IDC_CONTEXT_TEMPLATE_REPLACE_CHECK,
+      IDC_STRUCTURED_STRICT_CHECK,
+      IDC_STRUCTURED_VALIDATE_CHECK,
+      IDC_PROMPT_LEGACY_ENABLED_CHECK,
+      IDC_PROMPT_SECTION_ENABLED_CHECK,
+      IDC_PROMPT_SECTION_LOCK_CHECK};
+  const UINT dpi = std::max<UINT>(96, ::GetDpiForWindow(hwnd));
+  const int checkWidth = std::max(1, static_cast<int>(::GetSystemMetricsForDpi(SM_CXMENUCHECK, dpi)));
+  const int spacing = ::MulDiv(12, dpi, 96);
+  RECT client{};
+  ::GetClientRect(hwnd, &client);
+
+  for (const int id : checkboxIds) {
+    HWND control = ::GetDlgItem(hwnd, id);
+    if (!control || !::IsWindow(control)) continue;
+
+    wchar_t text[512]{};
+    const int length = ::GetWindowTextW(control, text, static_cast<int>(sizeof(text) / sizeof(text[0])));
+    if (length <= 0) continue;
+
+    HDC dc = ::GetDC(control);
+    if (!dc) continue;
+    const HFONT font = reinterpret_cast<HFONT>(
+        ::SendMessageW(control, WM_GETFONT, 0, 0));
+    const HGDIOBJ previousFont = font ? ::SelectObject(dc, font) : nullptr;
+    SIZE textSize{};
+    const bool measured =
+        ::GetTextExtentPoint32W(dc, text, length, &textSize) != FALSE;
+    if (previousFont && previousFont != HGDI_ERROR)
+      ::SelectObject(dc, previousFont);
+    ::ReleaseDC(control, dc);
+    if (!measured) continue;
+
+    RECT bounds{};
+    if (!::GetWindowRect(control, &bounds)) continue;
+    POINT origin{bounds.left, bounds.top};
+    ::MapWindowPoints(HWND_DESKTOP, hwnd, &origin, 1);
+
+    const int currentWidth = bounds.right - bounds.left;
+    const int requestedWidth = textSize.cx + checkWidth + spacing;
+    const int availableWidth =
+        std::max(currentWidth, static_cast<int>(client.right) - static_cast<int>(origin.x) - spacing);
+    const int width = std::min(requestedWidth, availableWidth);
+    if (width <= currentWidth) continue;
+
+    ::SetWindowPos(control, nullptr, 0, 0, width,
+                   bounds.bottom - bounds.top,
+                   SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+  }
 }
 
 void captureContextTemplateEditor(HWND hwnd, SettingsDialogState &state) {
@@ -8546,9 +8909,15 @@ INT_PTR CALLBACK SettingsDlgProc(HWND hwnd, UINT message, WPARAM wParam,
       ::GetWindowLongPtrW(hwnd, DWLP_USER));
   AIAssistantConfig *config = state ? state->config : nullptr;
 
-  if (state && state->scroll.handleMessage(hwnd, message, wParam, lParam))
-    return TRUE;
-
+  if (state) {
+    const bool scrollHandled =
+        state->scroll.handleMessage(hwnd, message, wParam, lParam);
+    if (message == WM_SIZE || message == WM_HSCROLL ||
+        message == WM_VSCROLL || message == WM_MOUSEWHEEL ||
+        message == WM_MOUSEHWHEEL)
+      fitSettingsCheckboxesToText(hwnd);
+    if (scrollHandled) return TRUE;
+  }
   switch (message) {
   case WM_INITDIALOG: {
     refreshUiLanguage();
@@ -8667,6 +9036,7 @@ INT_PTR CALLBACK SettingsDlgProc(HWND hwnd, UINT message, WPARAM wParam,
          IDC_PROMPT_SECTION_TOKEN_COMBO, IDC_PROMPT_SECTION_INSERT_BUTTON,
          IDC_PROMPT_SECTION_EDIT_MEMORY_BUTTON, IDC_TEST_CONNECTION_BTN,
          IDC_SETTINGS_STATUS_STATIC, IDC_SETTINGS_APPLY_BUTTON, IDOK, IDCANCEL});
+    fitSettingsCheckboxesToText(hwnd);
     if (g_settingsLaunchTarget == SettingsLaunchTarget::EditPrompt) {
       ::PostMessageW(hwnd, WM_NEXTDLGCTL,
                      reinterpret_cast<WPARAM>(
@@ -8721,7 +9091,10 @@ INT_PTR CALLBACK SettingsDlgProc(HWND hwnd, UINT message, WPARAM wParam,
       }
       if (state) state->currentSettingsPage = page;
       showSettingsPage(hwnd, page);
-      if (state) state->scroll.scrollTo(hwnd, 0, 0);
+      if (state) {
+        state->scroll.scrollTo(hwnd, 0, 0);
+        fitSettingsCheckboxesToText(hwnd);
+      }
       repaintSettingsPage(hwnd);
       return TRUE;
     }
@@ -8739,6 +9112,7 @@ INT_PTR CALLBACK SettingsDlgProc(HWND hwnd, UINT message, WPARAM wParam,
       refreshSettingsUiFont(hwnd, *state);
       updateSettingsTabLabels(hwnd);
       state->scroll.fitAndReflow(hwnd);
+      fitSettingsCheckboxesToText(hwnd);
       repaintSettingsPage(hwnd);
     }
     return TRUE;
@@ -8850,6 +9224,7 @@ INT_PTR CALLBACK SettingsDlgProc(HWND hwnd, UINT message, WPARAM wParam,
         updatePromptPreviewInSettings(hwnd, *config);
         showSettingsPage(hwnd, SettingsPage::Prompt);
         state->scroll.scrollTo(hwnd, 0, 0);
+        fitSettingsCheckboxesToText(hwnd);
         repaintSettingsPage(hwnd);
         return TRUE;
       }
@@ -9032,6 +9407,7 @@ INT_PTR CALLBACK SettingsDlgProc(HWND hwnd, UINT message, WPARAM wParam,
         if (LOWORD(wParam) == IDC_DEFAULT_PROVIDER_COMBO) {
           updateSelectedServiceFields(hwnd);
           state->scroll.scrollTo(hwnd, 0, 0);
+          fitSettingsCheckboxesToText(hwnd);
         }
         updateStructuredOutputControls(hwnd, *config);
         refreshSettingsPromptSectionEditor(hwnd, *state);
@@ -9482,6 +9858,7 @@ INT_PTR CALLBACK SettingsDlgProc(HWND hwnd, UINT message, WPARAM wParam,
           state->currentPromptWorkspacePage == PromptWorkspacePage::Sections)
         syncSelectedPromptSection(hwnd, state->promptEditor, *config);
       updateLegacyOverrideStatus(hwnd, *config);
+      fitSettingsCheckboxesToText(hwnd);
       updateSettingsDirtyState(hwnd, *state, false);
       if (closeAfterSave) ::EndDialog(hwnd, IDOK);
       return TRUE;
@@ -10361,7 +10738,7 @@ void commandMenuInit() {
   // Notepad++, so removed commands must not leave placeholder slots here.
   setCommand(9, tr(TextId::PluginSettings), cmdSettings);
   setCommand(10, uiText(L"Help / About", L"使用說明／關於", L"ヘルプ／バージョン情報", L"Ayuda / Acerca de"), cmdWorkbenchHelp);
-  setCommand(kToolbarProjectLinkCommandIndex, uiText(L"GitHub project", L"GitHub 專案", L"GitHub プロジェクト", L"Proyecto en GitHub"), cmdProjectLink);
+  setCommand(kGitHubProjectCommandIndex, uiText(L"GitHub project", L"GitHub 專案", L"GitHub プロジェクト", L"Proyecto en GitHub"), cmdProjectLink);
 }
 void showWorkbenchMenu() {
   constexpr UINT_PTR connectionLogCommand = kMenuCount + 1;

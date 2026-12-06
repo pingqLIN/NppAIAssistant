@@ -651,6 +651,80 @@ int main() {
   expect(estimateDraft.assembledPrompt.find(L"Only this legacy policy applies.") == 0 &&
              expectOutgoingTokenEstimate(TextId::ComposerModifiedStatus) < originalTokens,
          "Legacy override must estimate the actual substituted prompt, not the default sections");
+  // The full-prompt view must be the exact assembled request, not a second
+  // independently composed approximation. Source categories remain separate.
+  std::vector<PromptSection> previewSections = {
+      {PromptSectionId::Rules, PromptSectionType::Rules, L"Rules", L"Built-in policy", true, false, PromptSourceTrust::RuntimePolicy},
+      {PromptSectionId::PromptGroupItems, PromptSectionType::System, L"Prompt Group", L"Custom prompt", true, false, PromptSourceTrust::UserInstruction},
+      {PromptSectionId::TaskInstruction, PromptSectionType::UserRequest, L"Task Instruction", L"User input 測試", true, false, PromptSourceTrust::UserInstruction},
+      {PromptSectionId::SourceContext, PromptSectionType::UserRequest, L"Source Context", L"Selected source", true, false, PromptSourceTrust::UntrustedData},
+      {PromptSectionId::Memory, PromptSectionType::Memory, L"Manual Reference", L"Reference notes", true, false, PromptSourceTrust::UntrustedData},
+      {PromptSectionId::RuntimeContext, PromptSectionType::System, L"Runtime Context", L"Runtime details", true, false, PromptSourceTrust::RuntimePolicy},
+  };
+  std::vector<PromptPreviewSpan> previewSpans;
+  const std::wstring categorizedPrompt =
+      renderPromptSections(previewSections, &previewSpans);
+  expect(previewSpans.size() == previewSections.size() &&
+             previewSpans[0].category == PromptPreviewCategory::BuiltInPolicy &&
+             previewSpans[1].category == PromptPreviewCategory::CustomPrompt &&
+             previewSpans[2].category == PromptPreviewCategory::UserInput &&
+             previewSpans[3].category == PromptPreviewCategory::SourceText &&
+             previewSpans[4].category == PromptPreviewCategory::ReferenceNotes &&
+             previewSpans[5].category == PromptPreviewCategory::RuntimeContext,
+         "Prompt preview spans must classify built-in, custom, input, source, reference and runtime blocks");
+  expect(previewSpans.front().start == 0 &&
+             previewSpans.back().start + previewSpans.back().length ==
+                 categorizedPrompt.size() &&
+             categorizedPrompt == renderPromptSections(previewSections),
+         "Preview spans must map the exact canonical rendered prompt without changing its text");
+  expect(isPromptPreviewCjkChar(L'測') && isPromptPreviewCjkChar(L'語') &&
+             !isPromptPreviewCjkChar(L'A'),
+         "CJK text detection must distinguish Chinese ideographs from Latin text");
+
+  auto legacyPreviewConfig = estimateDraft.config;
+  legacyPreviewConfig.legacyPromptOverrideEnabled = true;
+  legacyPreviewConfig.promptPreviewOverride =
+      L"Custom legacy prompt\\n{{TASK_INSTRUCTION}}";
+  const auto legacyPreview = buildPromptAssemblyResult(
+      legacyPreviewConfig, estimateDraft.assemblyContext,
+      estimateDraft.finalPrompt, false, estimateDraft.sourceContext);
+  expect(legacyPreview.previewSpans.size() == 1 &&
+             legacyPreview.previewSpans.front().category ==
+                 PromptPreviewCategory::LegacyOverride &&
+             legacyPreview.previewSpans.front().start == 0 &&
+             legacyPreview.previewSpans.front().length ==
+                 legacyPreview.fullPrompt.size(),
+         "Legacy full-prompt overrides must be highlighted as one custom block");
+
+  const HWND showFullPrompt = ::GetDlgItem(
+      estimateComposer, IDC_COMPOSER_SHOW_FULL_PROMPT_CHECK);
+  const HWND fullPromptPreview = ::GetDlgItem(
+      estimateComposer, IDC_COMPOSER_FULL_PROMPT_PREVIEW);
+  const HWND previewLegend = ::GetDlgItem(
+      estimateComposer, IDC_COMPOSER_PREVIEW_LEGEND);
+  expect(showFullPrompt && fullPromptPreview && previewLegend,
+         "Composer must provide the full-prompt toggle, highlighted preview and legend");
+  ::SendMessageW(showFullPrompt, BM_SETCHECK, BST_CHECKED, 0);
+  ::SendMessageW(estimateComposer, WM_COMMAND,
+                 MAKEWPARAM(IDC_COMPOSER_SHOW_FULL_PROMPT_CHECK, BN_CLICKED),
+                 reinterpret_cast<LPARAM>(showFullPrompt));
+  expect(estimateDraft.showFullPrompt &&
+             (::GetWindowLongPtrW(fullPromptPreview, GWL_STYLE) & WS_VISIBLE) != 0 &&
+             (::GetWindowLongPtrW(taskEditor, GWL_STYLE) & WS_VISIBLE) == 0 &&
+             normalizePromptLineEndings(getControlText(fullPromptPreview)) ==
+                 estimateDraft.assembledPrompt,
+         "Full-prompt mode must display the exact outgoing prompt and hide only the editor");
+  const std::wstring preservedTask = estimateDraft.finalPrompt;
+  ::SendMessageW(showFullPrompt, BM_SETCHECK, BST_UNCHECKED, 0);
+  ::SendMessageW(estimateComposer, WM_COMMAND,
+                 MAKEWPARAM(IDC_COMPOSER_SHOW_FULL_PROMPT_CHECK, BN_CLICKED),
+                 reinterpret_cast<LPARAM>(showFullPrompt));
+  expect(!estimateDraft.showFullPrompt &&
+             (::GetWindowLongPtrW(taskEditor, GWL_STYLE) & WS_VISIBLE) != 0 &&
+             (::GetWindowLongPtrW(fullPromptPreview, GWL_STYLE) & WS_VISIBLE) == 0 &&
+             getControlText(taskEditor) == preservedTask,
+         "Returning to edit mode must preserve the original editable task text");
+
   ::DestroyWindow(estimateComposer);
 
   clearConnectionLog();

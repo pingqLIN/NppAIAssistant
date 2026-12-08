@@ -1,13 +1,78 @@
 // Production URL validation and Win32 resource layout; isolated adapters ensure
 // these tests never use the network, saved credentials, or installed Notepad++.
-#include "../src/NppAIAssistant.cpp"
+#include <windows.h>
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
+#include <string>
+#include <system_error>
+#include <vector>
+
+std::vector<std::wstring> g_settingsTestMessageBoxes;
+int WINAPI settingsTestMessageBoxW(HWND, LPCWSTR text, LPCWSTR title, UINT type) {
+  std::wstring message = title ? title : L"";
+  if (text && *text) {
+    if (!message.empty()) message += L": ";
+    message += text;
+  }
+  g_settingsTestMessageBoxes.push_back(message);
+  std::wcerr << L"UNEXPECTED_SETTINGS_MESSAGEBOX: " << message << L'\n';
+  return (type & MB_YESNO) == MB_YESNO ? IDNO : IDOK;
+}
+
+#define MessageBoxW settingsTestMessageBoxW
+#include "../src/NppAIAssistant.cpp"
+#undef MessageBoxW
 
 namespace {
-void expect(bool condition, const char *message) {
-  if (!condition) { std::cerr << message << '\n'; std::exit(1); }
+void shutdownSettingsTestPlugin() {
+  SCNotification shutdown{};
+  shutdown.nmhdr.code = NPPN_SHUTDOWN;
+  beNotified(&shutdown);
 }
+
+void expect(bool condition, const char *message) {
+  if (!condition) {
+    std::cerr << message << '\n';
+    shutdownSettingsTestPlugin();
+    std::exit(1);
+  }
+}
+
+struct TestStorageScope {
+  std::filesystem::path root;
+
+  TestStorageScope() {
+    root = std::filesystem::temp_directory_path() /
+        (L"NppAI-SettingsDialogTests-" +
+         std::to_wstring(::GetCurrentProcessId()) + L"-" +
+         std::to_wstring(::GetTickCount64()));
+    expect(!std::filesystem::exists(root),
+           "Settings test storage root must be unique");
+
+    std::error_code error;
+    std::filesystem::create_directories(root / L"config", error);
+    expect(!error, "Create isolated Settings INI directory");
+    std::filesystem::create_directories(root / L"secure", error);
+    expect(!error, "Create isolated Settings DPAPI directory");
+
+    const std::wstring configPath = (root / L"config").wstring();
+    const std::wstring securePath = (root / L"secure").wstring();
+    expect(::SetEnvironmentVariableW(L"NPPAI_CONFIG_DIR",
+                                     configPath.c_str()) != FALSE,
+           "Set isolated Settings INI directory");
+    expect(::SetEnvironmentVariableW(L"NPPAI_SECURE_STORAGE_ROOT",
+                                     securePath.c_str()) != FALSE,
+           "Set isolated Settings DPAPI directory");
+  }
+
+  ~TestStorageScope() {
+    ::SetEnvironmentVariableW(L"NPPAI_CONFIG_DIR", nullptr);
+    ::SetEnvironmentVariableW(L"NPPAI_SECURE_STORAGE_ROOT", nullptr);
+    std::error_code error;
+    std::filesystem::remove_all(root, error);
+  }
+};
 
 INT_PTR CALLBACK scrollTestProc(HWND dialog, UINT message, WPARAM wp, LPARAM lp) {
   auto *scroll = reinterpret_cast<SettingsScroll *>(
@@ -105,6 +170,16 @@ bool inside(HWND dialog, HWND control) {
 }
 
 int main() {
+  // Keep CRT abort reporting non-interactive so test failures cannot strand a
+  // modal dialog in the build agent's desktop session.
+  _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+  TestStorageScope isolatedStorage;
+  expect(std::filesystem::path(SettingsStorage::getConfigFilePath()) ==
+             isolatedStorage.root / L"config" / L"NppAIAssistant.ini",
+         "Settings tests must use only the isolated INI path");
+  expect(std::filesystem::path(SecureStorage::getStoragePath()) ==
+             isolatedStorage.root / L"secure" / L"Local",
+         "Settings tests must use only the isolated DPAPI path");
   const auto originalUiLanguage = g_uiLanguage;
   g_uiLanguage = UiLanguage::Chinese;
   expect(std::wstring_view(tr(TextId::SettingsTitle)) ==
@@ -117,7 +192,7 @@ int main() {
   expect(std::wstring_view(assistantUiFontFace(UiLanguage::English)) ==
              L"Segoe UI",
          "Non-Chinese settings retain the existing display font");
-  for (const UINT dpi : {96U, 144U}) {
+  for (const UINT dpi : {96U, 120U, 144U}) {
     HFONT font = makeAssistantUiFont(nullptr, dpi);
     expect(font != nullptr, "Traditional Chinese settings font creation");
     LOGFONTW spec{};
@@ -141,7 +216,7 @@ int main() {
              getPromptResponseLanguageOptionText(PromptResponseLanguage::Spanish) == L"es",
          "Response language selector must use the same BCP 47 labels");
   g_uiLanguage = UiLanguage::Japanese;
-  for (const UINT dpi : {96U, 144U}) {
+  for (const UINT dpi : {96U, 120U, 144U}) {
     const HFONT font = makeAssistantUiFont(nullptr, dpi);
     expect(font != nullptr, "Japanese UI font creation");
     if (std::wstring_view(assistantUiFontFace(g_uiLanguage)) != L"Segoe UI")
@@ -928,7 +1003,8 @@ int main() {
 
   // Open via the actual Settings dialog procedure, with no endpoint to probe.
   AIAssistantConfig uiDraft;
-  uiDraft.lmStudioBaseUrl.clear();
+  // Settings validates the configured loopback URL; validation makes no request.
+  uiDraft.lmStudioBaseUrl = L"http://127.0.0.1:1234/v1";
   uiDraft.contextTemplates[0] = {true, false, L"First fixture", L"First prompt"};
   uiDraft.contextTemplates[9] = {false, true, L"Tenth fixture", L"Tenth prompt"};
   g_settingsLaunchTarget = SettingsLaunchTarget::Default;
@@ -1023,7 +1099,15 @@ int main() {
   expect(getControlText(::GetDlgItem(settings, IDC_WORKSPACE_PATH_EDIT)) ==
              L"C:\\workspace-draft-fixture" && dialogState->transaction.dirty(),
          "Returning to Options must preserve the unsaved workspace path");
-  expect(savePreferencesToSettings(uiDraft), "Save selected-template and workspace drafts to test INI");
+  g_settingsTestMessageBoxes.clear();
+  ::SendMessageW(settings, WM_COMMAND,
+                 MAKEWPARAM(IDC_SETTINGS_APPLY_BUTTON, BN_CLICKED), 0);
+  expect(g_settingsTestMessageBoxes.empty(),
+         "Apply must not display a modal validation or storage error");
+  expect(::IsWindow(settings) != FALSE,
+         "Apply must persist Settings without closing the dialog");
+  expect(!dialogState->transaction.dirty(),
+         "Successful Apply must advance the rollback snapshot");
   AIAssistantConfig reloadedTemplates;
   loadPreferencesFromSettings(reloadedTemplates);
   expect(reloadedTemplates.contextTemplates[0].name == L"First edited" &&
@@ -1032,7 +1116,10 @@ int main() {
              reloadedTemplates.workspacePath == L"C:\\workspace-draft-fixture" &&
              reloadedTemplates.contextTemplates[9].promptTemplate ==
                  L"Line one\r\nLine two",
-         "Existing slot storage keys must preserve independent multiline templates");
+         "Apply must persist independent multiline templates and workspace settings");
+  expect(std::filesystem::exists(isolatedStorage.root / L"config" /
+                                  L"NppAIAssistant.ini"),
+         "Apply must write only to the isolated test INI");
   // Exercise the production adaptive settings dialog using native window
   // sizes and a real tab control, without relying on monitor pixel density.
   auto resizeSettings = [settings](int width, int height) {
@@ -1137,11 +1224,33 @@ int main() {
   resizeSettings(520, 590);
   expect((::GetWindowLongPtrW(settings, GWL_STYLE) & (WS_HSCROLL | WS_VSCROLL)) == 0,
          "Restoring settings size must clear both scrollbars");
+  RECT suggestedDpiRect{0, 0, 520, 590};
+  for (const UINT dpi : {120U, 144U}) {
+    ::SendMessageW(settings, WM_DPICHANGED, MAKELONG(dpi, dpi),
+                   reinterpret_cast<LPARAM>(&suggestedDpiRect));
+    ::SendMessageW(settings, WM_AI_SETTINGS_REFLOW, 0, 0);
+    expect(inside(settings, ::GetDlgItem(settings, IDC_SETTINGS_TAB)) &&
+               inside(settings, ::GetDlgItem(settings, IDC_SETTINGS_APPLY_BUTTON)) &&
+               inside(settings, ::GetDlgItem(settings, IDOK)) &&
+               inside(settings, ::GetDlgItem(settings, IDCANCEL)),
+           "Settings tab and footer controls must remain reachable after 125%/150% DPI reflow");
+  }
+  std::cout << "PASS: Settings dialog DPI message reflow at 125% and 150%\\n";
+  ::SetDlgItemTextW(settings, IDC_CONTEXT_TEMPLATE_NAME_EDIT,
+                    L"Discarded after Apply");
+  selectTab(SettingsPage::Options);
+  ::SetDlgItemTextW(settings, IDC_WORKSPACE_PATH_EDIT,
+                    L"C:\\workspace-discarded-after-apply");
+  selectTab(SettingsPage::Context);
+  expect(dialogState->transaction.dirty(),
+         "Edits made after Apply must create a new dirty transaction");
   ::SendMessageW(settings, WM_COMMAND, MAKEWPARAM(IDCANCEL, BN_CLICKED), 0);
-  expect(uiDraft.contextTemplates[0].name == L"First fixture" &&
-             uiDraft.contextTemplates[9].name == L"Tenth fixture" &&
-             uiDraft.workspaceMode == 0 && uiDraft.workspacePath.empty(),
-         "Cancel must discard unapplied edits across top-level tabs");
+  expect(uiDraft.contextTemplates[0].name == L"First edited" &&
+             uiDraft.contextTemplates[9].name == L"Tenth edited" &&
+             uiDraft.workspaceMode == 1 &&
+             uiDraft.workspacePath == L"C:\\workspace-draft-fixture" &&
+             !dialogState->transaction.dirty(),
+         "Cancel must discard only post-Apply edits and retain the applied snapshot");
   g_uiLanguage = UiLanguage::Chinese;
   applyLocalizedSettingsText(settings);
   refreshSettingsUiFont(settings, *dialogState);
@@ -1236,7 +1345,8 @@ int main() {
                  CompatibleApiMode::Responses,
          "Second compatible provider settings must survive reload");
 
-  // Use only an in-memory store. The production DPAPI store is never accessed.
+  // Keep this rollback fixture in-memory; the UI Apply path above uses only
+  // the isolated DPAPI root configured by TestStorageScope.
   static bool unreadableSaved = true;
   static std::wstring readableSaved = L"fixture-key";
   static int credentialWrites = 0;
@@ -1279,6 +1389,10 @@ int main() {
              readableSaved.empty(),
          "Explicitly clearing a readable credential still removes it");
   g_config = originalConfig;
+
+  // Mirror the host's NPPN_SHUTDOWN notification so all plugin workers are
+  // joined before the test translation unit's global state is destroyed.
+  shutdownSettingsTestPlugin();
 
   std::cout << "PASS: inline section controls, shared Draft, lock, reset, disable, cancellation and preview tab isolation\n";
   std::cout << "PASS: HTTP/HTTPS validation, loopback trust and native settings scrolling\n";

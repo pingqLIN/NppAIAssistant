@@ -37,6 +37,131 @@ std::wstring getStoragePathForCsidl(int csidl) {
   return std::wstring(basePath) + L"\\Notepad++\\AIAssistant";
 }
 
+#if defined(NPPAI_ENABLE_TEST_STORAGE_OVERRIDE)
+constexpr wchar_t kTestStorageRootEnvironmentVariable[] =
+    L"NPPAI_SECURE_STORAGE_ROOT";
+
+bool isSameOrChildPath(const std::wstring &candidate,
+                       const std::wstring &parent) {
+  if (candidate.size() < parent.size()) return false;
+  if (CompareStringOrdinal(candidate.data(),
+                           static_cast<int>(parent.size()), parent.data(),
+                           static_cast<int>(parent.size()), TRUE) != CSTR_EQUAL) {
+    return false;
+  }
+
+  return candidate.size() == parent.size() ||
+         candidate[parent.size()] == L'\\';
+}
+
+bool pathsOverlap(const std::wstring &left, const std::wstring &right) {
+  return isSameOrChildPath(left, right) || isSameOrChildPath(right, left);
+}
+
+bool readTestStorageRoot(std::wstring &root) {
+  root.clear();
+
+  const DWORD required = GetEnvironmentVariableW(
+      kTestStorageRootEnvironmentVariable, nullptr, 0);
+  if (required == 0 || required > 32768) {
+    return false;
+  }
+
+  std::vector<wchar_t> buffer(required, L'\0');
+  const DWORD copied = GetEnvironmentVariableW(
+      kTestStorageRootEnvironmentVariable, buffer.data(), required);
+  if (copied == 0 || copied >= required) {
+    return false;
+  }
+
+  const std::wstring requested(buffer.data(), copied);
+  std::filesystem::path requestedPath(requested);
+  if (!requestedPath.is_absolute()) {
+    return false;
+  }
+
+  const std::wstring nativePath = requestedPath.native();
+  if (nativePath.size() >= 2 && nativePath[0] == L'\\' &&
+      nativePath[1] == L'\\') {
+    return false;
+  }
+
+  const DWORD fullRequired =
+      GetFullPathNameW(nativePath.c_str(), 0, nullptr, nullptr);
+  if (fullRequired == 0 || fullRequired > 32768) {
+    return false;
+  }
+
+  std::vector<wchar_t> fullBuffer(fullRequired, L'\0');
+  const DWORD fullCopied = GetFullPathNameW(
+      nativePath.c_str(), fullRequired, fullBuffer.data(), nullptr);
+  if (fullCopied == 0 || fullCopied >= fullRequired) {
+    return false;
+  }
+
+  std::filesystem::path fullPath(
+      std::wstring(fullBuffer.data(), fullCopied));
+  fullPath = fullPath.lexically_normal();
+  if (!fullPath.is_absolute() || fullPath == fullPath.root_path()) {
+    return false;
+  }
+
+  std::wstring normalized = fullPath.wstring();
+  while (normalized.size() > 3 &&
+         (normalized.back() == L'\\' || normalized.back() == L'/')) {
+    normalized.pop_back();
+  }
+  if (normalized.size() < 4 || normalized[1] != L':' ||
+      normalized[2] != L'\\') {
+    return false;
+  }
+
+  const DWORD attributes = GetFileAttributesW(normalized.c_str());
+  if (attributes == INVALID_FILE_ATTRIBUTES ||
+      (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
+      (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+    return false;
+  }
+
+  const std::wstring localStorage =
+      getStoragePathForCsidl(CSIDL_LOCAL_APPDATA);
+  const std::wstring roamingStorage = getStoragePathForCsidl(CSIDL_APPDATA);
+  if (localStorage.empty() || roamingStorage.empty() ||
+      pathsOverlap(normalized, localStorage) ||
+      pathsOverlap(normalized, roamingStorage)) {
+    return false;
+  }
+
+  root = normalized;
+  return true;
+}
+
+std::wstring getTestStoragePath(const wchar_t *scope) {
+  std::wstring root;
+  if (!readTestStorageRoot(root)) {
+    return L"";
+  }
+
+  const std::wstring path =
+      (std::filesystem::path(root) / scope).wstring();
+  SetLastError(ERROR_SUCCESS);
+  const DWORD attributes = GetFileAttributesW(path.c_str());
+  if (attributes != INVALID_FILE_ATTRIBUTES) {
+    if ((attributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
+        (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+      return L"";
+    }
+  } else {
+    const DWORD error = GetLastError();
+    if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) {
+      return L"";
+    }
+  }
+
+  return path;
+}
+#endif
+
 bool ensureDirectoryTreeExists(const std::wstring &storagePath) {
   if (storagePath.empty()) {
     return false;
@@ -51,8 +176,10 @@ bool ensureDirectoryTreeExists(const std::wstring &storagePath) {
   CreateDirectory(parentPath.c_str(), nullptr);
   CreateDirectory(storagePath.c_str(), nullptr);
 
-  const DWORD attrs = GetFileAttributes(storagePath.c_str());
-  return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY);
+  const DWORD attrs = GetFileAttributesW(storagePath.c_str());
+  return attrs != INVALID_FILE_ATTRIBUTES &&
+         (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0 &&
+         (attrs & FILE_ATTRIBUTE_REPARSE_POINT) == 0;
 }
 
 bool buildAclForCurrentUser(std::vector<BYTE> &userSidBuffer, PACL &acl) {
@@ -141,7 +268,13 @@ bool fileExists(const std::wstring &filePath) {
 } // namespace
 
 std::wstring SecureStorage::getStoragePath() {
+#if defined(NPPAI_ENABLE_TEST_STORAGE_OVERRIDE)
+  // Test builds must fail closed when the process-local override is absent or
+  // invalid. They must never fall back to the user's real DPAPI directory.
+  const std::wstring path = getTestStoragePath(L"Local");
+#else
   const std::wstring path = getStoragePathForCsidl(CSIDL_LOCAL_APPDATA);
+#endif
   if (ensureDirectoryTreeExists(path)) {
     applyStorageAcl(path);
     return path;
@@ -151,7 +284,11 @@ std::wstring SecureStorage::getStoragePath() {
 }
 
 std::wstring SecureStorage::getLegacyStoragePath() {
+#if defined(NPPAI_ENABLE_TEST_STORAGE_OVERRIDE)
+  return getTestStoragePath(L"Roaming");
+#else
   return getStoragePathForCsidl(CSIDL_APPDATA);
+#endif
 }
 
 std::wstring SecureStorage::getKeyFilePath(const std::wstring &keyName) {

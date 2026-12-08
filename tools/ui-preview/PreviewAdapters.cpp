@@ -7,13 +7,16 @@
 #include <wincrypt.h>
 
 namespace {
+#ifndef NPPAI_SETTINGS_TEST_USE_REAL_STORAGE
 std::map<std::wstring, std::wstring> preferences{
     {L"ui_language_preference", L"2"}};
 int schema = 0;
 #ifdef NPPAI_PREVIEW_ENABLE_NETWORK
 std::mutex keyMutex;
 std::map<std::wstring, std::vector<BYTE>> sessionKeys;
-#else
+#endif
+#endif
+#ifndef NPPAI_PREVIEW_ENABLE_NETWORK
 HttpResponse blocked() {
   HttpResponse response;
   response.errorMessage = L"UI preview: network requests are disabled.";
@@ -22,6 +25,7 @@ HttpResponse blocked() {
 #endif
 }
 
+#ifndef NPPAI_SETTINGS_TEST_USE_REAL_STORAGE
 std::wstring SettingsStorage::getConfigFilePath() { return L""; }
 // UI preview must never create real backup files or mutate user settings.
 bool SettingsStorage::backupLegacyPromptOverride(
@@ -89,6 +93,7 @@ bool SecureStorage::hasApiKey(const std::wstring &) { return false; }
 #endif
 std::wstring SecureStorage::getStoragePath() { return L""; }
 std::wstring SecureStorage::loadLegacyValue(const std::wstring &) { return L""; }
+#endif
 
 #ifndef NPPAI_PREVIEW_ENABLE_NETWORK
 DWORD HttpClient::_timeoutMs = 0;

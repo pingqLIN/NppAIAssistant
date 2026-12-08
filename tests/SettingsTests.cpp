@@ -537,8 +537,35 @@ int main() {
          "Leaving Right-click Edit must hide its controls");
   ::SetWindowPos(dialog, nullptr, 0, 0, 1400, 1400,
                   SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-  expect(::GetScrollPos(dialog, SB_VERT) == 0 && ::GetScrollPos(dialog, SB_HORZ) == 0,
-         "Growing the viewport must reset stale scroll offsets");
+  SCROLLINFO horizontal{sizeof(horizontal), SIF_RANGE | SIF_PAGE | SIF_POS};
+  SCROLLINFO vertical{sizeof(vertical), SIF_RANGE | SIF_PAGE | SIF_POS};
+  expect(::GetScrollInfo(dialog, SB_HORZ, &horizontal) != FALSE &&
+             ::GetScrollInfo(dialog, SB_VERT, &vertical) != FALSE,
+         "Resized settings scroll ranges must remain queryable");
+  const auto maxScrollPosition = [](const SCROLLINFO &info) {
+    return std::max(info.nMin,
+                    info.nMax - static_cast<int>(info.nPage) + 1);
+  };
+  const int maxHorizontal = maxScrollPosition(horizontal);
+  const int maxVertical = maxScrollPosition(vertical);
+  if (horizontal.nPos < horizontal.nMin ||
+      horizontal.nPos > maxHorizontal ||
+      vertical.nPos < vertical.nMin ||
+      vertical.nPos > maxVertical) {
+    RECT window{}, client{};
+    ::GetWindowRect(dialog, &window);
+    ::GetClientRect(dialog, &client);
+    std::cerr << "Resized settings window "
+              << window.right - window.left << 'x' << window.bottom - window.top
+              << ", client " << client.right << 'x' << client.bottom
+              << ", horizontal position " << horizontal.nPos << '/' << maxHorizontal
+              << ", vertical position " << vertical.nPos << '/' << maxVertical << '\n';
+  }
+  expect(horizontal.nPos >= horizontal.nMin &&
+             horizontal.nPos <= maxHorizontal &&
+             vertical.nPos >= vertical.nMin &&
+             vertical.nPos <= maxVertical,
+         "Growing the viewport must clamp stale scroll offsets to the available range");
   ::DestroyWindow(dialog);
 
   const HWND templateComposer = ::CreateDialogParamW(

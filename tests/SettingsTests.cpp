@@ -1120,18 +1120,37 @@ int main() {
   expect(std::filesystem::exists(isolatedStorage.root / L"config" /
                                   L"NppAIAssistant.ini"),
          "Apply must write only to the isolated test INI");
-  // Exercise the production adaptive settings dialog using native window
-  // sizes and a real tab control, without relying on monitor pixel density.
+  // Exercise production layout at deterministic native window sizes. A hidden
+  // test dialog is not a user-resized window: bypass the OS maximum tracking
+  // size for these geometry fixtures, then exercise real monitor fitting below.
   auto resizeSettings = [settings](int width, int height) {
     RECT rect{0, 0, width, height};
-    ::MapDialogRect(settings, &rect);
+    expect(::MapDialogRect(settings, &rect) != FALSE,
+           "Map settings fixture dialog units");
     const auto style = static_cast<DWORD>(::GetWindowLongPtrW(settings, GWL_STYLE))
         & ~(WS_HSCROLL | WS_VSCROLL);
-    ::AdjustWindowRectExForDpi(&rect, style, FALSE,
+    expect(::AdjustWindowRectExForDpi(&rect, style, FALSE,
         static_cast<DWORD>(::GetWindowLongPtrW(settings, GWL_EXSTYLE)),
-        std::max<UINT>(96, ::GetDpiForWindow(settings)));
-    ::SetWindowPos(settings, nullptr, 0, 0, rect.right - rect.left,
-                   rect.bottom - rect.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        std::max<UINT>(96, ::GetDpiForWindow(settings))) != FALSE,
+           "Compute settings fixture outer size");
+    const int requestedWidth = rect.right - rect.left;
+    const int requestedHeight = rect.bottom - rect.top;
+    // DefWindowProc handles WM_WINDOWPOSCHANGING by applying tracking limits.
+    // Suppress that notification only for this programmatic test fixture;
+    // WM_WINDOWPOSCHANGED / WM_SIZE still exercise the production dialog.
+    expect(::SetWindowPos(settings, nullptr, 0, 0, requestedWidth,
+                   requestedHeight, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE |
+                   SWP_NOSENDCHANGING) != FALSE, "Resize settings fixture");
+    RECT window{}, client{};
+    expect(::GetWindowRect(settings, &window) && ::GetClientRect(settings, &client),
+           "Measure actual settings geometry");
+    std::cout << "Settings geometry request " << width << 'x' << height
+              << " DLU; outer " << window.right - window.left << 'x'
+              << window.bottom - window.top << "; client " << client.right << 'x'
+              << client.bottom << '\n';
+    expect(window.right - window.left == requestedWidth &&
+               window.bottom - window.top == requestedHeight,
+           "Settings fixture must achieve its requested outer size");
   };
   auto clientBox = [settings](int id) {
     RECT r{};
@@ -1150,6 +1169,27 @@ int main() {
          "Near-default settings geometry must fit without outer scrollbars");
   expect(inside(settings, ::GetDlgItem(settings, IDCANCEL)),
          "Footer actions must remain accessible at compact settings size");
+  // Now let the real application fit the same dialog to the actual work area.
+  // On a small desktop scrollbars are valid, but both the top controls and
+  // the bottom actions must be reachable, and reflow must be stable.
+  const auto checkMonitorReachability = [&]() {
+    selectTab(SettingsPage::Context);
+    ::SendMessageW(settings, WM_VSCROLL, SB_TOP, 0);
+    ::SendMessageW(settings, WM_HSCROLL, SB_LEFT, 0);
+    expect(inside(settings, ::GetDlgItem(settings, IDC_SETTINGS_TAB)),
+           "Monitor-fitted settings tab must be reachable at the top");
+    ::SendMessageW(settings, WM_VSCROLL, SB_BOTTOM, 0);
+    ::SendMessageW(settings, WM_HSCROLL, SB_RIGHT, 0);
+    expect(inside(settings, ::GetDlgItem(settings, IDC_SETTINGS_APPLY_BUTTON)) &&
+               inside(settings, ::GetDlgItem(settings, IDOK)) &&
+               inside(settings, ::GetDlgItem(settings, IDCANCEL)),
+           "Monitor-fitted settings footer actions must remain reachable");
+    ::SendMessageW(settings, WM_VSCROLL, SB_TOP, 0);
+    ::SendMessageW(settings, WM_HSCROLL, SB_LEFT, 0);
+  };
+  ::SendMessageW(settings, WM_AI_SETTINGS_REFLOW, 0, 0);
+  checkMonitorReachability();
+  const RECT fittedEditor = clientBox(IDC_CONTEXT_TEMPLATE_PROMPT_EDIT);
   const HWND settingsTab = ::GetDlgItem(settings, IDC_SETTINGS_TAB);
   const RECT tabBox = clientBox(IDC_SETTINGS_TAB);
   for (const auto &[page, id] : std::array{
@@ -1182,7 +1222,7 @@ int main() {
   expect(tabItem.top >= 0 && tabItem.bottom <= tabClient.bottom,
          "Tab label must be fully visible in the header-only native control");
   const RECT paintArea{tabBox.left, tabBox.bottom,
-                       tabBox.right, compactEditor.top};
+                       tabBox.right, fittedEditor.top};
   const auto contextPaint = renderSettingsPage(settings, paintArea);
   expect(std::any_of(contextPaint.begin(), contextPaint.end(),
                      [&](DWORD p) { return p != contextPaint.front(); }),
@@ -1206,7 +1246,7 @@ int main() {
     ::SendMessageW(settings, WM_AI_SETTINGS_REFLOW, 0, 0);
     ::SendMessageW(settings, WM_ACTIVATE, WA_ACTIVE, 0);
     const RECT after = clientBox(IDC_CONTEXT_TEMPLATE_PROMPT_EDIT);
-    expect(::EqualRect(&after, &compactEditor) &&
+    expect(::EqualRect(&after, &fittedEditor) &&
                (::GetWindowLongPtrW(::GetDlgItem(settings,
                     IDC_CONTEXT_TEMPLATE_PROMPT_EDIT), GWL_STYLE) & WS_VISIBLE),
            "Repeated activation and reflow must not drift or hide the selected page");
@@ -1229,11 +1269,7 @@ int main() {
     ::SendMessageW(settings, WM_DPICHANGED, MAKELONG(dpi, dpi),
                    reinterpret_cast<LPARAM>(&suggestedDpiRect));
     ::SendMessageW(settings, WM_AI_SETTINGS_REFLOW, 0, 0);
-    expect(inside(settings, ::GetDlgItem(settings, IDC_SETTINGS_TAB)) &&
-               inside(settings, ::GetDlgItem(settings, IDC_SETTINGS_APPLY_BUTTON)) &&
-               inside(settings, ::GetDlgItem(settings, IDOK)) &&
-               inside(settings, ::GetDlgItem(settings, IDCANCEL)),
-           "Settings tab and footer controls must remain reachable after 125%/150% DPI reflow");
+    checkMonitorReachability();
   }
   std::cout << "PASS: Settings dialog DPI message reflow at 125% and 150%\\n";
   ::SetDlgItemTextW(settings, IDC_CONTEXT_TEMPLATE_NAME_EDIT,
